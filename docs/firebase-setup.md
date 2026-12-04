@@ -318,25 +318,30 @@ the database, both buckets and every tale. The lights keep their downloaded tale
 
 ## What was tested
 
-On 2026-12-04, with this repo's files:
+On 2026-12-04, in two brand-new, empty projects (Blaze, Firebase added) on a personal Google account:
 
-- A brand-new project (empty, Blaze, Firebase added) on a personal Google account. `tools/setup_firebase.sh` ran
-  twice: the first run did steps 1-6, and its deploy created 37 of 39 functions before hitting the first-deploy race
-  described above; the second run (the version with the retry) finished the deploy and returned HTTP 401 from
-  `myDevices`.
+- **Project 1** (while the repo was being prepared): `tools/setup_firebase.sh` ran twice. The first run did steps 1-6,
+  and its deploy created 37 of 39 functions before it hit the first-deploy race described above. The second run
+  finished the deploy and returned HTTP 401 from `myDevices`. That run is why the script now retries.
+- **Project 2**, from a clean `git clone` of this public repo, following this guide: **one** run of
+  `tools/setup_firebase.sh`. Deploy attempt 1 created 37 of 39 functions and failed on 2 (the same race). The script's
+  automatic retry finished the deploy, the 401 check passed, and it wrote `user_config.h`. Then:
+  - `pio run -e esp32dev` built the firmware for that project;
+  - `tools/publish_firmware.js --activate` published it;
+  - the two checks below passed.
 - An end-to-end script played the light (Ed25519-signed requests, exactly like the firmware) and the family (Firebase
-  Auth test users): 23/23 checks passed. They covered:
+  Auth test users): **23/23** checks passed in each project. They covered:
   - a new light gets a `401` plus an activation code;
   - the owner adds the light and types the code, and the light's requests become `X-TL-Auth: ok`;
-  - a tale upload is converted by ffmpeg to MP3 in 2.7 s and stored in the private bucket;
+  - a tale upload is converted by ffmpeg to MP3 (about 3 s) and stored in the private bucket;
   - the light receives a V4 signed URL and downloads the MP3 (`audio/mpeg`). The same URL without its signature gets a `403`;
   - neither bucket can be listed anonymously, and unsigned or stranger requests are refused;
   - the admin from `TL_ADMIN_EMAILS` passes the admin check, and a normal user doesn't.
-- `tools/publish_firmware.js` uploaded the firmware built from `firmware/` (with `user_config.h` pointing at the test
-  project) and activated it. A light reporting 3.7.56 was offered 3.7.57, and the download matched the build's SHA-256.
-  A light on 3.7.57 was told it is up to date.
-- The web app on the test site loaded the test project's config, built the upload URL from it, signed in, and listed
+- OTA (**3/3** in each project): a light reporting 3.7.56 was offered 3.7.57, and the anonymous download matched the
+  build's SHA-256. A light on 3.7.57 was told it is up to date.
+- The web app on the project-1 site loaded that project's config, built the upload URL from it, signed in, and listed
   "My Devices".
-- Not tested in that project: the Google sign-in popup itself (the test used email/password test users, because the
-  Google provider is enabled in the console with a real account, step 3), and a physical light on that backend. The
-  firmware has the same code as the product firmware 3.7.57 except the backend address and the removed debug log.
+- Not tested: the Google sign-in popup itself (the tests used email/password test users, because the Google provider
+  is switched on in the console with a real account, step 3), and a physical light on these backends. The firmware is
+  the product firmware 3.7.57 except for the backend address, the time zone setting and the removed debug log.
+- Both test projects were deleted afterwards.
