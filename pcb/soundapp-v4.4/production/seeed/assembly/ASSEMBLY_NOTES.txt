@@ -1,0 +1,19 @@
+soundapp v4.4 (silkscreen "AudioApp 4.4") - assembly notes for Seeed Fusion PCBA
+
+Files in this ZIP
+- soundapp-v4.4_seeed_cpl.csv      pick-and-place (Designator, Mid X, Mid Y, Layer, Rotation), mm, KiCad origin
+- assembly_top.pdf                 top-side assembly drawing (fab outlines + reference designators, DNP crossed out)
+- assembly_bottom_mirrored.pdf     bottom side, mirrored: nothing to assemble there (test points only)
+- soundapp-v4.4.step               3D model of the assembled board (reference)
+
+Scope
+- Single-sided assembly: all 78 parts in the BOM are on the TOP side.
+- Through-hole parts in the BOM (please hand/wave solder): J1-J4 (JST XH), J5, J7-J11, J14, J15, J20, J21, J22 (2.54 mm headers). Everything else is SMD.
+- Do NOT place (DNP, not in BOM): U1 (Lolin D32 module), U2 (GY-PCM5102 module), J12, J13, JP1, JP2, JP4, all TP test points, NT1.
+
+Polarity
+- C4 (1000 uF) and C5 (220 uF): electrolytic, "+" marked on the silkscreen.
+- D1, D2 (B5819WS) and D3-D10 (RCLAMP0521P): cathode as marked on the silkscreen.
+- U4 (PAM8403, SOIC-16), U5 (DW01A), Q1-Q5: pin 1 per the silkscreen dot / footprint.
+
+Rotations in the CPL are KiCad's (IPC-7351 zero orientation). Please check U5, Q5, Q1 and J6 in the DFA review.

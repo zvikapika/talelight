@@ -1,0 +1,9 @@
+{
+  "name": "exmachina-common-battery-util",
+  "version": "1.0.1",
+  "description": "Legacy-ADC1 battery-voltage read for ESP32 products with a resistive divider from VBAT into an ADC1 pin. Channel/divider/threshold are runtime parameters, not compiled-in constants.",
+  "keywords": "esp32, adc, battery, voltage",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+}

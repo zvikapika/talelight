@@ -1,0 +1,27 @@
+# TaleLight-nextgen partition layout (4MB flash): 2x ~2MB OTA slots + a
+# 64KB core dump partition (FW 3.7.39; until 3.7.38 a never-mounted token
+# SPIFFS sat at the same offset and size). Mirrors StoryBox's exact layout on this same board family --
+# TaleLight-nextgen also keeps all content (catalog + track .mp3 files) on
+# the SD card and never mounts SPIFFS, so the 1MB SPIFFS a stock layout
+# reserves would be dead weight; that space goes to the app slots instead.
+#
+# Changing this table requires a WIRED reflash -- a partition table cannot
+# be delivered over OTA.
+#
+# app partitions must stay 64KB-aligned.
+# Layout: 0x10000 + 0x1F0000 + 0x1F0000 + 0x10000 = 0x400000 (4MB exactly).
+#
+# 3.7.39: the arduino-esp32 core is built with CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+# (ELF, CRC32), so every boot printed "esp_core_dump_flash: No core dump
+# partition found!". The spiffs slot was never mounted (all content is on the
+# SD card), so it becomes the coredump partition -- the OTA slots stay
+# 0x1F0000 = 2,031,616 B each (3.7.39 app: 1,761,520 B, 270 KB / 13 % free).
+# Only a USB flash with this table gets it; OTA-updated units keep their old
+# table (app slots identical, so both tables run the same firmware.bin).
+
+# Name,   Type, SubType, Offset,    Size,      Flags
+nvs,      data, nvs,     0x9000,    0x5000,
+otadata,  data, ota,     0xe000,    0x2000,
+app0,     app,  ota_0,   0x10000,   0x1F0000,
+app1,     app,  ota_1,   0x200000,  0x1F0000,
+coredump, data, coredump, 0x3F0000, 0x10000,

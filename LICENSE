@@ -1,0 +1,15 @@
+TaleLight -- Copyright (c) 2026 Zvika Markfeld / Studio ExMachina
+
+This repository uses two non-commercial licences:
+
+  3d/, pcb/, docs/ and the documentation files
+      Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+      LICENSES/CC-BY-NC-SA-4.0.txt
+
+  firmware/, test-firmware/, firebase/, tools/
+      PolyForm Noncommercial License 1.0.0
+      LICENSES/PolyForm-Noncommercial-1.0.0.md
+
+Required Notice: Copyright (c) 2026 Zvika Markfeld / Studio ExMachina (https://github.com/zvikapika/talelight)
+
+The full mapping and the licences of third-party components are in LICENSES.md.

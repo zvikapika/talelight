@@ -1,0 +1,38 @@
+Designator,Manufacturer Part Number or Seeed SKU,Qty,Link,Value,Footprint,LCSC
+"C1,C9,C10,C11,C16",CC0603KRX7R9BB104,5,https://www.lcsc.com/product-detail/C14663.html,100nf,0603,C14663
+"C12,C15",CL10A105KB8NNNC,2,https://www.lcsc.com/product-detail/C15849.html,1uF,0603,C15849
+C13,CL21B473KBCNNNC,1,https://www.lcsc.com/product-detail/C53134.html,47nF,0805,C53134
+C14,CL10B473KB8NNNC,1,https://www.lcsc.com/product-detail/C1622.html,47nF,0603,C1622
+"C2,C3",CL10C200JB8NNNC,2,https://www.lcsc.com/product-detail/C1648.html,20pf,0603,C1648
+C4,RVT1C102M1010,1,https://www.lcsc.com/product-detail/C3359.html,1000uf,CP_Elec_10x10,C3359
+C5,OVZ221M1ATR-0606,1,https://www.lcsc.com/product-detail/C311623.html,220uF,CP_Elec_6.3x5.9,C311623
+"C6,C7,C8",CL21A106KAYNNNE,3,https://www.lcsc.com/product-detail/C15850.html,10uF,0805,C15850
+"D1,D2",B5819WS,2,https://www.lcsc.com/product-detail/C22624.html,B5819WS,D_SOD-323,C22624
+"D3,D4,D5,D6,D7,D8,D9,D10",RCLAMP0521P-N,8,https://www.lcsc.com/product-detail/C316043.html,RCLAMP0521P,D_SOD-882,C316043
+FB1,CBW321609U101T,1,https://www.lcsc.com/product-detail/C91466.html,CBW321609U101T,1206,C91466
+"J1,J2,J3,J4",B2B-XH-A(LF)(SN),4,https://www.lcsc.com/product-detail/C158012.html,Conn_01x02,JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical,C158012
+"J7,J8,J9,J10,J22",2.54-1*3PPin,5,https://www.lcsc.com/product-detail/C49257.html,Conn_01x03,PinHeader_1x03_P2.54mm_Vertical,C49257
+J11,2.54-1*4PReverse bent pin header,1,https://www.lcsc.com/product-detail/C91552.html,Conn_01x04,PinHeader_1x04_P2.54mm_Horizontal,C91552
+"J14,J15",ZX-PM2.54-1-16PY,2,https://www.lcsc.com/product-detail/C7499334.html,Conn_01x16,PinHeader_1x16_P2.54mm_Vertical,C7499334
+J20,2.54-1*6PFemale,1,https://www.lcsc.com/product-detail/C40877.html,Conn_01x06,PinHeader_1x06_P2.54mm_Vertical,C40877
+J21,HX PM2.54-1x9P ZC-Y,1,https://www.lcsc.com/product-detail/C22438159.html,Conn_01x09,PinHeader_1x09_P2.54mm_Vertical,C22438159
+J5,2.54-1*3PStraight Bent Pin,1,https://www.lcsc.com/product-detail/C92159.html,Conn_01x03_Male_RA,PinHeader_1x03_P2.54mm_Horizontal,C92159
+J6,472192001,1,https://www.lcsc.com/product-detail/C164170.html,~,microSD_HC_Molex_47219-2001,C164170
+JP3,0805W8F0000T5E,1,https://www.lcsc.com/product-detail/C17477.html,0R,0805,C17477
+Q1,BC847B,1,https://www.lcsc.com/product-detail/C20069135.html,BC847B,SOT-23,C20069135
+"Q2,Q3",AO3401A,2,https://www.lcsc.com/product-detail/C15127.html,AO3401A,SOT-23,C15127
+Q4,DMP2035U-7,1,https://www.lcsc.com/product-detail/C110499.html,DMP2035U-7,SOT-23,C110499
+Q5,FS8205A,1,https://www.lcsc.com/product-detail/C2830320.html,FS8205A,SOT-23-6,C2830320
+"R1,R8,R12",0805W8F4701T5E,3,https://www.lcsc.com/product-detail/C17673.html,4.7K,0805,C17673
+"R2,R3,R4,R5,R6,R7,R9,R10,R14,R15,R16",0805W8F1002T5E,11,https://www.lcsc.com/product-detail/C17414.html,10K,0805,C17414
+"R11,R22,R24",0805W8F1000T5E,3,https://www.lcsc.com/product-detail/C17408.html,100R,0805,C17408
+R13,FRC0805J106TS,1,https://www.lcsc.com/product-detail/C2930232.html,10M,0805,C2930232
+"R17,R18",0805W8F4702T5E,2,https://www.lcsc.com/product-detail/C17713.html,47K,0805,C17713
+"R19,R23",0805W8F1003T5E,2,https://www.lcsc.com/product-detail/C149504.html,100K,0805,C149504
+R20,0805W8F1004T5E,1,https://www.lcsc.com/product-detail/C17514.html,1M,0805,C17514
+R21,0805W8F3302T5E,1,https://www.lcsc.com/product-detail/C17633.html,33K,0805,C17633
+R25,0805W8F1001T5E,1,https://www.lcsc.com/product-detail/C17513.html,1K,0805,C17513
+R26,0603WAF5100T5E,1,https://www.lcsc.com/product-detail/C23193.html,510R,0603,C23193
+U4,PAM8403DR-H,1,https://www.lcsc.com/product-detail/C17337.html,PAM8403DR-H,SOIC-16_3.9x9.9mm_P1.27mm,C17337
+U5,DW01A,1,https://www.lcsc.com/product-detail/C351410.html,DW01A,SOT-23-6,C351410
+Y1,Q13FC13500004,1,https://www.lcsc.com/product-detail/C32346.html,Crystal,Crystal_SMD_3215-2Pin_3.2x1.5mm,C32346

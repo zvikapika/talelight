@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "default": "your-project-id"
+  },
+  "targets": {
+    "your-project-id": {
+      "hosting": {
+        "talelight": ["your-project-id"]
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+# your own configuration -- never commit
+firmware/include/user_config.h
+firebase/.firebaserc
+firebase/functions/.env
+firebase/functions/.env.*
+!firebase/functions/.env.example
+**/serviceAccountKey.json
+*serviceAccount*.json
+
+# build output
+.pio/
+node_modules/
+.firebase/
+*-debug.log
+firebase-debug*.log
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+firmware/scripts/oled_render/out/

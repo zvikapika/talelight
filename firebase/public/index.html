@@ -1,0 +1,2750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaleLight</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><filter id='o' x='-20%25' y='-20%25' width='140%25' height='140%25'><feMorphology in='SourceAlpha' operator='dilate' radius='2.5' result='d'/><feFlood flood-color='%239a6f12'/><feComposite in2='d' operator='in' result='l'/><feMerge><feMergeNode in='l'/><feMergeNode in='SourceGraphic'/></feMerge></filter></defs><rect x='3' y='3' width='94' height='94' rx='13' fill='none' stroke='%23346575' stroke-width='6'/><text x='50' y='52' font-size='60' text-anchor='middle' dominant-baseline='central' filter='url(%23o)'>🌙</text></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+  <!-- Firebase SDK — auto-configured by Firebase Hosting -->
+  <script src="/__/firebase/12.11.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/12.11.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/init.js"></script>
+  <script src="/config.js"></script>
+  <!-- Self-hosted SortableJS (drag-and-drop message ordering, touch-capable) -->
+  <script src="/sortable.min.js"></script>
+  <script src="/tale-download.js?v=2"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: linear-gradient(160deg, #0f1b2d 0%, #1a2a4a 50%, #0d1f35 100%);
+      min-height: 100vh;
+      color: #e8e0d0;
+    }
+
+    /* ── Header ─────────────────────────────── */
+    #app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      background: rgba(255,255,255,0.04);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .logo {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: #f4c97a;
+      letter-spacing: 0.03em;
+    }
+    .logo span { font-size: 1.5rem; }
+    /* Account block: avatar + name on one row, sign-out beneath, all right-aligned */
+    .user-bar {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+    }
+    .user-identity {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    #user-avatar {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      display: none;
+    }
+    #user-name {
+      font-size: 0.85rem;
+      color: #b0c4de;
+      max-width: 40vw;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #signout-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: #6a84a0;
+      font-size: 0.75rem;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      text-decoration: underline;
+      transition: color 0.2s;
+    }
+    #signout-btn:hover { color: #b0c4de; }
+
+    /* ── Login Screen ───────────────────────── */
+    #login-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(100vh - 60px);
+      padding: 40px 20px;
+      text-align: center;
+    }
+    .login-moon { font-size: 4rem; margin-bottom: 16px; }
+    #login-screen h1 { font-size: 2rem; font-weight: 600; color: #f4c97a; margin-bottom: 8px; }
+    #login-screen p { font-size: 1rem; color: #8da8c8; margin-bottom: 32px; max-width: 320px; }
+    #google-signin-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #fff;
+      color: #333;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+      transition: opacity 0.2s;
+    }
+    #google-signin-btn:hover { opacity: 0.9; }
+    #google-signin-btn img { width: 20px; height: 20px; }
+    #login-error { color: #e07070; margin-top: 16px; font-size: 0.9rem; }
+
+    /* ── Main Layout ────────────────────────── */
+    #main { display: none; padding: 20px; max-width: 780px; margin: 0 auto; }
+
+    /* One column width for the whole device view — the name field and the
+       sliders set it, so the message list and recorder line up with them */
+    #pane-messages { max-width: 480px; }
+
+    /* Back to the device list — replaces the old nav tabs */
+    #back-to-devices {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #b0c4de;
+      padding: 6px 14px;
+      border-radius: 20px;
+      margin-bottom: 14px;
+      font-size: 0.82rem;
+      font-family: 'Poppins', sans-serif;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #back-to-devices:hover { background: rgba(255,255,255,0.08); }
+
+    /* ── My Devices Screen ──────────────────── */
+    #my-devices-screen h2 { font-size: 1.2rem; color: #f4c97a; margin-bottom: 16px; }
+    #my-devices-loading { color: #4a6480; font-size: 0.9rem; padding: 20px 0; }
+    #my-devices-empty { color: #4a6480; font-size: 0.9rem; padding: 30px 0; text-align: center; }
+    .device-card {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .device-card:hover { background: rgba(255,255,255,0.09); border-color: rgba(244,201,122,0.35); }
+    .device-card-icon { font-size: 1.6rem; }
+    /* Full device id, never truncated — it is what tells two devices apart.
+       Wraps rather than overflowing on a narrow phone. */
+    .device-card-id {
+      font-size: 0.88rem; color: #b0c4de; font-family: monospace;
+      overflow-wrap: anywhere;
+    }
+    /* Label stays in the UI font so the monospace run is the id alone. */
+    .device-card-id-label { font-family: 'Poppins', sans-serif; color: #8da8c8; }
+    .device-card-meta { font-size: 0.75rem; color: #6a84a0; margin-top: 2px; }
+
+    /* ── Dashboard ──────────────────────────── */
+    #dashboard {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .dash-section {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .dash-section h3 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 12px;
+    }
+    #queue-section   h3 { color: #f4c97a; }
+    #recent-section  h3 { color: #a8c8f0; }
+    #played-section  h3 { color: #7bc99a; }
+    .track-item {
+      background: rgba(255,255,255,0.05);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .track-label {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: #e8e0d0;
+      margin-bottom: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-meta {
+      font-size: 0.75rem;
+      color: #6a84a0;
+      margin-bottom: 8px;
+    }
+    .track-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .track-actions button {
+      flex: 1;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: #b0c4de;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+    .track-actions button:hover { background: rgba(255,255,255,0.14); }
+    .track-actions .btn-delete:hover { background: rgba(200,60,60,0.3); border-color: rgba(200,60,60,0.4); }
+    .track-actions .btn-bump { color: #f4c97a; border-color: rgba(244,201,122,0.3); }
+    .track-actions .btn-bump:hover:not(:disabled) { background: rgba(244,201,122,0.15); }
+    .track-actions .btn-bump:disabled { color: #4a5a6a; border-color: rgba(255,255,255,0.08); cursor: not-allowed; }
+    .track-actions .btn-rename { color: #8da8c8; }
+    .track-actions .btn-rename:hover { background: rgba(100,150,220,0.2); border-color: rgba(100,150,220,0.3); }
+    .track-actions .btn-download { color: #8da8c8; flex: 0 0 auto; }
+
+    /* Pinned/hidden row accents */
+    .track-item.pinned { border-left: 3px solid #f4c97a; }
+    .track-item.hidden { opacity: 0.5; }
+    .track-item.hidden .track-label { font-style: italic; }
+    .pin-marker  { color: #f4c97a; margin-right: 4px; }
+    .hide-marker { margin-right: 4px; cursor: help; }
+
+    /* Zone dividers: a thin labeled rule above the first row of a zone */
+    .track-item.zone-start { margin-top: 18px; position: relative; }
+    .track-item.zone-start::before {
+      content: attr(data-zone-label);
+      position: absolute; top: -15px; left: 2px;
+      font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase;
+      color: #6a84a0;
+    }
+
+    /* Overflow (⋯) menu */
+    .track-actions { position: relative; }
+    .btn-more { flex: 0 0 auto; }
+    .row-menu {
+      position: absolute; right: 0; bottom: 100%; margin-bottom: 4px;
+      background: #16233f; border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px; padding: 4px; z-index: 30; min-width: 150px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    }
+    .row-menu button {
+      display: block; width: 100%; text-align: left; flex: none;
+      background: transparent; border: none; color: #cdd8e6;
+      padding: 8px 10px; border-radius: 6px; font-size: 0.8rem;
+    }
+    .row-menu button:hover { background: rgba(255,255,255,0.1); }
+    .row-menu button.danger { color: #e88; }
+    .row-menu button.danger:hover { background: rgba(200,60,60,0.25); }
+
+    /* Explanation bubble on a blocked cross-zone drag */
+    #zone-bubble {
+      position: fixed; z-index: 100; max-width: 220px;
+      background: #2a1a1a; border: 1px solid rgba(232,136,136,0.5);
+      color: #f0d0d0; font-size: 0.78rem; line-height: 1.35;
+      padding: 8px 11px; border-radius: 8px; pointer-events: none;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+      opacity: 0; transition: opacity 0.15s; display: none;
+    }
+    #zone-bubble.show { opacity: 1; }
+
+    /* Row busy state (inline spinner replacing the action buttons) */
+    .track-actions .row-busy {
+      display: flex; align-items: center; gap: 8px;
+      color: #8da8c8; font-size: 0.8rem; padding: 4px 2px;
+    }
+    /* Row collapse-out on delete */
+    .track-item.removing {
+      overflow: hidden; opacity: 0; max-height: 0 !important;
+      padding-top: 0; padding-bottom: 0; margin-bottom: 0; border-width: 0;
+      transition: opacity 0.2s ease, max-height 0.22s ease,
+                  padding 0.22s ease, margin 0.22s ease;
+    }
+
+    /* Transient toast */
+    #toast {
+      position: fixed; left: 50%; bottom: 24px;
+      transform: translateX(-50%) translateY(20px);
+      background: #16233f; border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; padding: 10px 16px; border-radius: 10px;
+      font-size: 0.85rem; box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+      opacity: 0; pointer-events: none; z-index: 200;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #toast.err { border-color: rgba(232,136,136,0.5); color: #f0d0d0; }
+    .load-more-btn {
+      width: 100%;
+      background: transparent;
+      border: 1px dashed rgba(255,255,255,0.15);
+      color: #6a84a0;
+      padding: 7px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      margin-top: 4px;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    .load-more-btn:hover { border-color: rgba(255,255,255,0.3); color: #b0c4de; }
+    .empty-list { color: #4a6480; font-size: 0.85rem; text-align: center; padding: 16px 0; }
+
+    /* ── Panes ──────────────────────────────── */
+    /* Recorder — sits inline under the message list, same column width.
+       Collapsed to a single button until the user opens it. */
+    #pane-record {
+      padding-top: 20px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      margin-top: 20px;
+    }
+    #record-open {
+      display: block;
+      width: 100%;
+      background: transparent;
+      border: 1px dashed rgba(244,201,122,0.5);
+      color: #f4c97a;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-family: 'Poppins', sans-serif;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #record-open:hover { background: rgba(244,201,122,0.08); }
+    /* Gap between the "Add Tale" opener button and the panel it reveals. */
+    #record-form.dash-section { margin-top: 12px; }
+
+    /* Label selector */
+    .form-group { margin-bottom: 16px; }
+    .form-group label {
+      display: block;
+      font-size: 0.8rem;
+      color: #8da8c8;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .form-group select,
+    .form-group input[type="text"] {
+      width: 100%;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: 'Poppins', sans-serif;
+      outline: none;
+      transition: border-color 0.2s;
+      appearance: none;
+    }
+    .form-group select:focus,
+    .form-group input[type="text"]:focus {
+      border-color: rgba(244,201,122,0.5);
+    }
+    .form-group select option { background: #1a2a4a; }
+    /* Device id inside a form label. text-transform and letter-spacing MUST be
+       reset: the label is uppercased, and the id is case-sensitive — an id shown
+       as uppercase would be the wrong id. Monospace matches the device cards. */
+    .form-group label .label-id {
+      text-transform: none;
+      letter-spacing: normal;
+      font-family: monospace;
+      font-size: 0.78rem;
+      color: #6a84a0;
+      overflow-wrap: anywhere;
+    }
+
+    /* ── Device pane (config section above the message list) ── */
+    /* #pane-device is now a .dash-section (self-contained panel, same as
+       Tales) -- keep only the spacing below it; the old padding/
+       border-bottom separator is superseded by the panel's own border. */
+    #pane-device {
+      margin-bottom: 20px;
+    }
+    .track-chip {
+      font-size: 0.68rem; font-weight: 500;
+      padding: 1px 8px; border-radius: 10px;
+      vertical-align: middle; margin-left: 6px;
+      white-space: nowrap;
+    }
+    .track-chip.played {
+      background: rgba(127,214,127,0.12);
+      border: 1px solid rgba(127,214,127,0.35);
+      color: #7fd67f;
+    }
+    .track-chip.new {
+      background: rgba(244,201,122,0.12);
+      border: 1px solid rgba(244,201,122,0.4);
+      color: #f4c97a;
+    }
+    .drag-handle {
+      cursor: grab;
+      color: #6a84a0;
+      padding: 0 8px 0 2px;
+      font-size: 1rem;
+      user-select: none;
+      touch-action: none;   /* let SortableJS own touch gestures on the handle */
+    }
+    .track-item.sortable-ghost { opacity: 0.35; }
+    .track-item.sortable-drag  { opacity: 0.9; }
+    .role-line {
+      display: flex; align-items: center; gap: 8px;
+      margin-bottom: 20px; font-size: 0.9rem; color: #b0c4de;
+    }
+    .role-badge {
+      background: rgba(244,201,122,0.15);
+      border: 1px solid rgba(244,201,122,0.4);
+      color: #f4c97a;
+      padding: 2px 10px; border-radius: 12px;
+      font-size: 0.8rem; font-weight: 500;
+    }
+    .role-badge.secondary {
+      background: rgba(141,168,200,0.15);
+      border-color: rgba(141,168,200,0.4);
+      color: #8da8c8;
+    }
+    .role-help {
+      position: relative;
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #8da8c8; font-size: 0.7rem; cursor: help;
+    }
+    .role-help .role-tip {
+      display: none;
+      position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
+      width: 260px; padding: 10px 12px;
+      background: #1a2a4a; border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+      font-size: 0.78rem; color: #e8e0d0; line-height: 1.4;
+      z-index: 10; text-align: left; cursor: default;
+    }
+    .role-help:hover .role-tip, .role-help:focus .role-tip { display: block; }
+    .slider-group { margin-bottom: 16px; }
+    .slider-group input[type="range"] {
+      width: 100%;
+      accent-color: #f4c97a;
+    }
+    /* Chrome/WebKit darkens the accent-coloured thumb+track on :active (press)
+       as a built-in "pressed" affordance — it's applied via an internal
+       color-mix on the accent color itself, not a filter, so it has to be
+       overridden on the thumb/track pseudo-elements directly with the exact
+       colour we want, !important to beat the UA stylesheet's specificity. */
+    .slider-group input[type="range"]::-webkit-slider-thumb:active,
+    .slider-group input[type="range"]:active::-webkit-slider-thumb {
+      background-color: var(--slider-color, #f4c97a) !important;
+    }
+    .slider-group input[type="range"]::-moz-range-thumb:active,
+    .slider-group input[type="range"]:active::-moz-range-thumb {
+      background-color: var(--slider-color, #f4c97a) !important;
+    }
+    /* Rounded frame around the track ("slit") on hover only (not on focus/
+       active — keyboard focus or dragging must not toggle it), held 2px
+       off the track and fading in/out, in place of any native colour shift.
+       outline + outline-offset gives a true gap (box-shadow has no offset
+       control), and outline-color transitions smoothly in current engines.
+       Track pseudo-elements need repeating per engine. */
+    .slider-group input[type="range"]::-webkit-slider-runnable-track {
+      border-radius: 8px;
+      outline: 1.25px solid rgba(255,255,255,0);
+      outline-offset: 2px;
+      transition: outline-color 0.2s ease;
+    }
+    .slider-group input[type="range"]:hover::-webkit-slider-runnable-track {
+      outline-color: rgba(255,255,255,0.65);
+    }
+    .slider-group input[type="range"]::-moz-range-track {
+      border-radius: 8px;
+      outline: 1.25px solid rgba(255,255,255,0);
+      outline-offset: 2px;
+      transition: outline-color 0.2s ease;
+    }
+    .slider-group input[type="range"]:hover::-moz-range-track {
+      outline-color: rgba(255,255,255,0.65);
+    }
+    .slider-group .slider-value { color: #f4c97a; font-size: 0.85rem; margin-left: 8px; }
+    #device-save-btn {
+      background: #f4c97a; color: #1a2a4a; border: none;
+      padding: 10px 28px; border-radius: 8px;
+      font-size: 0.95rem; font-weight: 600; font-family: 'Poppins', sans-serif;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    #device-save-btn:hover:not(:disabled) { opacity: 0.9; }
+    #device-save-btn:disabled { opacity: 0.4; cursor: default; }
+    #device-config-status { margin-top: 10px; font-size: 0.85rem; color: #7fd67f; min-height: 1.2em; }
+    /* Share + Forget sit in one row, equal height */
+    .device-btn-row { display: flex; gap: 10px; align-items: stretch; margin-top: 32px; }
+    .device-btn-row button {
+      flex: 1; padding: 10px 18px; border-radius: 8px;
+      font-size: 0.85rem; font-family: 'Poppins', sans-serif; cursor: pointer;
+    }
+    #forget-device-btn {
+      background: transparent; border: 1px solid rgba(224,112,112,0.5); color: #e07070;
+    }
+    #forget-device-btn:hover { background: rgba(224,112,112,0.1); }
+    #share-device-btn {
+      background: rgba(244,201,122,0.14); border: 1px solid rgba(244,201,122,0.4); color: #f4c97a;
+    }
+    #share-device-btn:hover { background: rgba(244,201,122,0.24); }
+    /* Share overlay */
+    .share-sub { font-size: 0.85rem; color: #8da8c8; margin-bottom: 12px; line-height: 1.4; }
+    .share-link {
+      width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.2); color: #e8e0d0; border-radius: 8px;
+      padding: 9px 11px; font-size: 0.78rem; margin-bottom: 12px; cursor: pointer;
+    }
+    .share-btns { display: flex; gap: 10px; margin-bottom: 14px; }
+    .share-b {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      height: 44px; background: rgba(244,201,122,0.14);
+      border: 1px solid rgba(244,201,122,0.35); color: #f4c97a;
+      border-radius: 8px; cursor: pointer; font-size: 1.25rem; line-height: 1;
+    }
+    .share-b svg { display: block; }
+    .share-b:hover { background: rgba(244,201,122,0.24); }
+    .share-b:disabled { opacity: 0.4; cursor: default; }
+    .share-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+    /* t_f75ac6e8: "stop sharing" -- kills every invite link, members stay */
+    #share-revoke { margin-right: auto; padding: 8px 12px; font-size: 0.8rem; }
+    #share-revoke:disabled { opacity: 0.5; cursor: default; }
+    .share-members-wrap { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; margin-bottom: 14px; }
+    .share-members-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #6a84a0; margin-bottom: 8px; }
+    .share-member {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 4px; font-size: 0.85rem; color: #e8e0d0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .share-remove {
+      background: transparent; border: 1px solid rgba(224,112,112,0.5); color: #e07070;
+      padding: 3px 10px; border-radius: 6px; cursor: pointer; font-family: 'Poppins', sans-serif; font-size: 0.75rem;
+    }
+    .share-remove:hover { background: rgba(224,112,112,0.12); }
+    .share-empty { font-size: 0.8rem; color: #6a84a0; padding: 4px; }
+    #pane-device input:disabled, #pane-device input[type="range"]:disabled { opacity: 0.5; }
+
+    /* ── Modal ──────────────────────────────── */
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,0.6);
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .modal-box {
+      background: #16263f; border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 12px; padding: 24px; max-width: 380px; width: 100%;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+    .modal-box h3 { color: #f4c97a; font-size: 1.05rem; margin-bottom: 10px; }
+    .modal-box p  { color: #b0c4de; font-size: 0.9rem; margin-bottom: 18px; line-height: 1.45; }
+    .modal-box select {
+      width: 100%; margin-bottom: 18px;
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; padding: 10px 14px; border-radius: 8px;
+      font-size: 0.9rem; font-family: 'Poppins', sans-serif;
+    }
+    .modal-box select option { background: #1a2a4a; }
+    .modal-box input[type="text"] {
+      width: 100%; margin-bottom: 18px; box-sizing: border-box;
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; padding: 10px 14px; border-radius: 8px;
+      font-size: 0.9rem; font-family: 'Poppins', sans-serif; outline: none;
+    }
+    .modal-box input[type="text"]:focus { border-color: #f4c97a; }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .modal-actions button {
+      padding: 8px 20px; border-radius: 8px; font-size: 0.9rem;
+      font-family: 'Poppins', sans-serif; cursor: pointer;
+    }
+    .modal-ok { background: #f4c97a; color: #1a2a4a; border: none; font-weight: 600; }
+    .modal-cancel { background: transparent; color: #b0c4de; border: 1px solid rgba(255,255,255,0.2); }
+
+    .device-card-name { font-weight: 500; color: #e8e0d0; }
+    /* Rides on the name line. Keeps its own smaller size — the name's line box
+       is driven by the name, so the badge must not stretch it. */
+    .device-card-role {
+      font-size: 0.72rem; color: #8da8c8;
+      font-weight: 400; white-space: nowrap; margin-left: 6px;
+    }
+
+    /* Visualizer */
+    #visualizer {
+      width: 100%;
+      height: 70px;
+      background: rgba(0,0,0,0.25);
+      border-radius: 8px;
+      margin-bottom: 16px;
+      display: block;
+    }
+
+    /* Rec timer */
+    #rec-timer {
+      text-align: center;
+      font-size: 1.4rem;
+      font-weight: 300;
+      color: #f4c97a;
+      margin-bottom: 12px;
+      font-variant-numeric: tabular-nums;
+      min-height: 1.8rem;
+    }
+    #rec-timer.recording { color: #e06060; }
+
+    /* Recorder controls */
+    #recorder-controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    #record-btn, #pause-btn, #stop-btn, #upload-btn {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      transition: opacity 0.2s, background 0.2s;
+    }
+    #record-btn {
+      background: #c0392b;
+      color: #fff;
+    }
+    #record-btn:disabled { background: #4a3030; color: #7a5555; cursor: not-allowed; }
+    #pause-btn {
+      background: #b8860b;
+      color: #fff;
+    }
+    #stop-btn, #upload-btn {
+      background: rgba(255,255,255,0.1);
+      color: #e8e0d0;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+    #stop-btn:disabled, #upload-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Drag-and-drop upload area -- mirrors StoryBox's .drop-zone exactly
+       (same border/hover/drag-over behavior), adapted to TaleLight's dark
+       theme instead of StoryBox's light one. Clicking it opens the native
+       file browser, same as StoryBox's dropzone (wired in JS via a hidden
+       file input). */
+    #upload-dropzone.drop-zone {
+      margin-top: 0;
+      margin-bottom: 16px;
+      min-height: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px dashed rgba(255,255,255,0.2);
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      color: #8da8c8;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    #upload-dropzone.drop-zone:hover { border-color: #f4c97a; }
+    #upload-dropzone.drop-zone.drag-over { border-color: #f4c97a; background: rgba(244,201,122,0.08); }
+    #upload-dropzone.drop-zone.disabled { opacity: 0.5; cursor: default; }
+    #upload-dropzone.drop-zone.disabled:hover { border-color: rgba(255,255,255,0.2); }
+
+    /* Playback */
+    #playback-section { margin-bottom: 16px; display: none; }
+    #playback {
+      width: 100%;
+      height: 36px;
+      accent-color: #f4c97a;
+    }
+    #playback-label {
+      font-size: 0.78rem;
+      color: #6a84a0;
+      margin-bottom: 6px;
+    }
+
+    /* Send */
+    #send-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #2c7a4b, #3aa060);
+      border: none;
+      color: #fff;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      transition: opacity 0.2s;
+    }
+    #send-btn:disabled { background: #1e3a2a; color: #4a7a5a; cursor: not-allowed; }
+    #send-btn:not(:disabled):hover { opacity: 0.9; }
+    /* Save and Cancel: equal width, pinned to opposite ends of the row --
+       previously flex:2/flex:1 (uneven widths, packed together); now a
+       fixed shared width with space-between so they sit flush left/right. */
+    #record-actions { display: flex; justify-content: space-between; gap: 10px; }
+    #record-actions #send-btn,
+    #record-actions #cancel-btn { flex: 0 0 48%; width: 48%; }
+    #cancel-btn {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #b0c4de;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      transition: background 0.2s;
+    }
+    #cancel-btn:hover { background: rgba(255,255,255,0.08); }
+
+    #upload-status {
+      margin-top: 12px;
+      font-size: 0.88rem;
+      text-align: center;
+      min-height: 1.2em;
+    }
+    #upload-status.success { color: #5cb87a; }
+    #upload-status.error { color: #e07070; }
+    /* t_a2299c48: "Activate this light" box (primary owner only) */
+    .activation-box {
+      border: 1px solid rgba(244,201,122,0.45); border-radius: 10px;
+      padding: 10px 12px; background: rgba(244,201,122,0.06);
+    }
+    .activation-box.activated { border-color: rgba(92,184,122,0.4); background: rgba(92,184,122,0.05); }
+    .activation-help { font-size: 0.82rem; color: #b0c4de; margin: 4px 0 8px; }
+    /* Field sized to the 7-char code (XXXX-XX), button beside it at the same
+       height in the app's button font (a bare <button> falls back to the UA
+       font, which is what the caption used to be). */
+    .activation-row { display: flex; gap: 8px; align-items: stretch; }
+    .activation-row input[type="text"] {
+      flex: 0 0 auto; width: 12ch; box-sizing: border-box; padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums; font-size: 1.05rem;
+      letter-spacing: 0.12em; text-transform: uppercase; text-align: center;
+    }
+    #activation-btn {
+      background: #f4c97a; color: #1a2a4a; border: none;
+      padding: 0 22px; border-radius: 8px;
+      font-size: 0.95rem; font-weight: 600; font-family: 'Poppins', sans-serif;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    #activation-btn:hover:not(:disabled) { opacity: 0.9; }
+    #activation-btn:disabled { opacity: 0.4; cursor: default; }
+    #activation-status { margin-top: 8px; font-size: 0.85rem; min-height: 1.2em; }
+    /* FW 3.7.46 (t_075cab07): a not-yet-activated light's page is ONLY the
+       code prompt (from the QR straight to it); the rest of the device view
+       appears once it is activated. */
+    #device-screen.act-only #pane-device > :not(#activation-box),
+    #device-screen.act-only #dashboard,
+    #device-screen.act-only #dashboard-loading,
+    #device-screen.act-only #pane-record,
+    #device-screen.act-only #share-device-btn { display: none !important; }
+    #device-screen.act-only .activation-box { padding: 16px 14px; }
+    #device-screen.act-only .activation-box > label { font-size: 1.05rem; }
+    #device-screen.act-only .activation-help { font-size: 0.95rem; }
+    #activation-status.success { color: #5cb87a; }
+    #activation-status.error { color: #e07070; }
+    /* t_adcd3ab3: the "press the knob" clip (a real index finger, rendered in
+       the 0.12.0 front scene; t_236645de). Mobile first: the clip above the
+       text + field; beside them on wide screens. 720x480 = 2x of 360 css px,
+       3:2; the clip's alpha fades to 0 at every edge, so no card/radius. */
+    .act-prompt { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+    .act-anim { width: 100%; max-width: 360px; align-self: center; aspect-ratio: 3 / 2; }
+    .act-anim video, .act-anim img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .act-anim .act-still { display: none; }
+    .act-prompt-main { flex: 1 1 auto; min-width: 0; }
+    @media (min-width: 720px) {
+      #device-screen.act-only #pane-messages { max-width: 720px; }
+      .act-prompt { flex-direction: row; align-items: center; gap: 18px; }
+      .act-anim { flex: 0 0 320px; width: 320px; }
+    }
+    /* reduced motion: the poster still (finger on the knob, the code view) */
+    @media (prefers-reduced-motion: reduce) {
+      .act-anim video { display: none; }
+      .act-anim .act-still { display: block; }
+    }
+
+    /* Loading spinner */
+    .spinner {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #f4c97a;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #dashboard-loading {
+      text-align: center;
+      padding: 30px;
+      color: #4a6480;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Header (always visible once Firebase loads) -->
+<header id="app-header" style="display:none">
+  <div class="logo"><span>🌙</span> TaleLight</div>
+  <div class="user-bar">
+    <div class="user-identity">
+      <span id="user-name"></span>
+      <img id="user-avatar" src="" alt="avatar">
+    </div>
+    <button id="signout-btn">Sign out</button>
+  </div>
+</header>
+
+<!-- Login Screen -->
+<div id="login-screen">
+  <div class="login-moon">🌙</div>
+  <h1>TaleLight</h1>
+  <p>Send a bedtime story, good morning wish, or any tale to your child's night light.</p>
+  <button id="google-signin-btn">
+    <img src="https://fonts.gstatic.com/s/i/productlogos/googleg/v6/24px.svg" alt="Google">
+    Sign in with Google
+  </button>
+  <p id="login-error"></p>
+</div>
+
+<!-- Main App -->
+<div id="main">
+
+  <!-- My Devices -->
+  <div id="my-devices-screen" style="display:none">
+    <h2>My Devices</h2>
+    <div id="my-devices-loading"><span class="spinner"></span> Loading…</div>
+    <div id="my-devices-list"></div>
+    <div id="my-devices-empty" style="display:none">No devices yet. Scan the QR code on your TaleLight's screen (hold the knob, then Show QR) and start recording.</div>
+  </div>
+
+  <!-- Device view -->
+  <div id="device-screen" style="display:none">
+
+    <!-- Record pane -->
+
+    <!-- Device view: config on top, message list, recorder below -->
+    <div id="pane-messages" style="display:none">
+
+      <button id="back-to-devices">‹‹ Back to My Devices</button>
+
+      <!-- dash-section: same panel styling as the Tales list below, so the
+           device-config controls read as their own self-contained panel. -->
+      <div id="pane-device" class="dash-section">
+        <div class="role-line">
+          You are <span id="role-badge" class="role-badge">Primary</span> device owner
+          <span class="role-help" tabindex="0">?
+            <span class="role-tip">
+              <b>Primary</b> owner controls the device: name, brightness, volume,
+              and can rename, delete and reorder tales.<br><br>
+              <b>Secondary</b> owners (family members who added the device later)
+              can record and send new tales, and view everything else read-only.
+            </span>
+          </span>
+        </div>
+
+        <!-- t_a2299c48: Option A activation. Primary owner only. The light
+             shows its activation QR; a knob press shows the code XXXX-XX for
+             3 s (FW 3.7.50; "Use Code: XXXX-XX" text view in 3.7.43-3.7.49). -->
+        <div id="activation-box" class="form-group activation-box" style="display:none">
+          <label>Activate this light <span class="label-id" id="activation-state"></span></label>
+          <!-- t_adcd3ab3: "press the knob" clip beside the code field (7 s loop:
+               QR -> a right index finger presses the knob -> the code for 3 s ->
+               QR). Rendered in the 0.12.0 front scene (t_236645de,
+               dev/0.12.0/media/marketing/act-anim/README.md). Hand mesh: Blender
+               Studio "Human Base Meshes" v1.4.1 "Hand - Realistic", CC0 1.0.
+               Sources: HEVC+alpha .mov for Safari (WebKit), VP9+alpha .webm for
+               Chrome/Firefox, H.264 .mp4 (flattened on #2b364a) as the fallback.
+               Blink on macOS may pick the HEVC and lose its alpha, so the script
+               below removes the .mov there. prefers-reduced-motion: the poster
+               still instead of the video. -->
+          <div class="act-prompt">
+            <div class="act-anim" id="act-anim" aria-hidden="true">
+              <video id="act-video" autoplay muted loop playsinline disablepictureinpicture
+                     preload="auto" width="720" height="480" poster="act-anim-poster.webp?v=96c5450f">
+                <source src="act-anim.mov?v=1cba494a" type='video/mp4; codecs="hvc1"'>
+                <source src="act-anim.webm?v=0f2722d5" type="video/webm">
+                <source src="act-anim.mp4?v=325806fb" type="video/mp4">
+              </video>
+              <img class="act-still" src="act-anim-poster.webp?v=96c5450f" alt="" width="720" height="480">
+              <script>
+                (function () {
+                  var v = document.getElementById('act-video');
+                  var blink = !!(navigator.userAgentData || window.chrome) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+                  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+                  if (reduce) { v.removeAttribute('autoplay'); v.preload = 'none'; try { v.pause(); } catch (_) {} return; }
+                  if (blink) { var m = v.querySelector('source[type*="hvc1"]'); if (m) { m.remove(); v.load(); } }
+                })();
+              </script>
+            </div>
+            <div class="act-prompt-main">
+              <div id="activation-help" class="activation-help"></div>
+              <div class="activation-row" id="activation-row">
+                <input type="text" id="activation-code" placeholder="XXXX-XX" aria-label="Activation code"
+                       autocomplete="off" autocapitalize="characters" spellcheck="false">
+                <button id="activation-btn">Activate</button>
+              </div>
+            </div>
+          </div>
+          <div id="activation-status"></div>
+        </div>
+
+        <div class="form-group">
+          <!-- The id rides in the label: it identifies the physical device (it is
+               derived from the MAC) and is shown for support / telling devices
+               apart, so it is display-only and never an editable field. -->
+          <label>Device Name <span class="label-id" id="device-id-label"></span></label>
+          <input type="text" id="device-name-input" maxlength="60">
+        </div>
+        <div class="slider-group form-group">
+          <label>Brightness <span class="slider-value" id="brightness-value">40%</span></label>
+          <input type="range" id="brightness-slider" min="0" max="100" step="5">
+        </div>
+        <div class="slider-group form-group">
+          <label>Sound Volume <span class="slider-value" id="volume-value">50%</span></label>
+          <input type="range" id="volume-slider" min="0" max="100" step="5">
+        </div>
+        <div class="slider-group form-group">
+          <label>Screen off after <span class="slider-value" id="oled-timeout-value">30s</span></label>
+          <input type="range" id="oled-timeout-slider" min="30" max="1800" step="30">
+        </div>
+        <div class="slider-group form-group">
+          <label>Lights off after <span class="slider-value" id="sleep-timeout-value">60m</span></label>
+          <input type="range" id="sleep-timeout-slider" min="600" max="3600" step="60">
+        </div>
+        <!-- FW 3.7.34: the touch sensitivity (and the touch input type) moved to
+             the admin console (per-device settings); the stored value is kept. -->
+        <button id="device-save-btn">Save</button>
+        <div id="device-config-status"></div>
+      </div>
+
+      <div id="dashboard-loading"><span class="spinner"></span> Loading tales…</div>
+      <div id="dashboard" style="display:none">
+        <div class="dash-section" id="messages-section">
+          <h3>Tales</h3>
+          <div id="messages-list"></div>
+          <button class="load-more-btn" id="more-messages-btn" style="display:none">Show more</button>
+        </div>
+      </div>
+
+    <div id="pane-record">
+      <!-- Collapsed: just the opener. Expands into the form below. -->
+      <button id="record-open">🎙 Add Tale</button>
+
+      <!-- dash-section: same panel styling as the Tales list above, so the
+           "Add Tale" form reads as its own self-contained panel once open. -->
+      <div id="record-form" class="dash-section" style="display:none">
+        <div class="form-group">
+          <label>New Tale</label>
+          <input type="text" id="label-input" placeholder="Write Tale Title Here" maxlength="80">
+        </div>
+
+        <canvas id="visualizer"></canvas>
+        <div id="rec-timer"></div>
+
+        <div id="recorder-controls">
+          <button id="record-btn">⏺ Record</button>
+          <button id="pause-btn" style="display:none">⏸ Pause</button>
+          <button id="stop-btn" style="display:none">⏹ Stop</button>
+        </div>
+        <input type="file" id="upload-input" accept="audio/*" hidden>
+        <div id="upload-dropzone" class="drop-zone">or drop an audio file here</div>
+
+        <div id="playback-section">
+          <div id="playback-label">Review your recording:</div>
+          <audio id="playback" controls></audio>
+        </div>
+
+        <div id="record-actions">
+          <button id="send-btn" disabled>Save</button>
+          <button id="cancel-btn">Cancel</button>
+        </div>
+        <div id="upload-status"></div>
+      </div>
+    </div><!-- /pane-record -->
+
+      <div class="device-btn-row">
+        <button id="share-device-btn" style="display:none">Sharing</button>
+        <button id="forget-device-btn">Forget this device</button>
+      </div>
+    </div><!-- /pane-messages -->
+
+  </div><!-- /device-screen -->
+</div><!-- /main -->
+
+<!-- Share-device overlay -->
+<div id="share-overlay" class="modal-overlay" style="display:none">
+  <div class="modal-box">
+    <h3>Share with family</h3>
+    <p class="share-sub">Send this link to grandparents, aunts, uncles… Anyone who opens it and signs in can send voice tales to this TaleLight.</p>
+    <input id="share-link" class="share-link" readonly title="Click to copy">
+    <div class="share-btns">
+      <button id="share-native" class="share-b" title="Share…" aria-label="Share">📤</button>
+      <button id="share-whatsapp" class="share-b" title="WhatsApp" aria-label="WhatsApp"><svg viewBox="0 0 32 32" width="24" height="24"><circle cx="16" cy="16" r="16" fill="#25D366"/><path fill="#fff" d="M23.47 8.52A9.14 9.14 0 0016.02 5.5c-5.06 0-9.17 4.1-9.17 9.16 0 1.62.42 3.2 1.23 4.6L6.5 25.5l6.4-1.68a9.16 9.16 0 004.11.98h.01c5.06 0 9.17-4.1 9.17-9.16a9.1 9.1 0 00-2.72-6.5zm-6.87 14.09h-.01a7.6 7.6 0 01-3.87-1.06l-.28-.16-2.87.75.77-2.8-.18-.29a7.6 7.6 0 01-1.17-4.06 7.62 7.62 0 017.62-7.62 7.58 7.58 0 015.4 2.24 7.56 7.56 0 012.23 5.4 7.62 7.62 0 01-7.63 7.6zm4.19-5.7c-.23-.11-1.35-.67-1.56-.74-.21-.08-.36-.11-.51.11-.15.23-.59.75-.72.9-.13.15-.27.17-.5.06-.23-.12-.96-.35-1.83-1.13a6.86 6.86 0 01-1.27-1.57c-.13-.23-.01-.35.1-.47.11-.11.23-.27.35-.4.11-.14.15-.23.23-.38.08-.15.04-.29-.02-.4-.06-.12-.51-1.23-.7-1.68-.18-.44-.37-.38-.51-.38-.13-.01-.28-.01-.44-.01a.85.85 0 00-.61.29c-.21.23-.8.78-.8 1.9s.82 2.2.93 2.35c.11.15 1.6 2.44 3.87 3.42.54.23.96.37 1.29.48.54.17 1.04.15 1.43.09.44-.07 1.35-.55 1.54-1.08.19-.53.19-.98.13-1.08-.06-.1-.21-.16-.44-.27z"/></svg></button>
+      <button id="share-sms" class="share-b" title="Text message" aria-label="Text message">💬</button>
+      <button id="share-email" class="share-b" title="Email" aria-label="Email">✉️</button>
+      <button id="share-copy" class="share-b" title="Copy link" aria-label="Copy link">📋</button>
+    </div>
+    <div class="share-members-wrap">
+      <div class="share-members-title">Family members</div>
+      <div id="share-members"></div>
+    </div>
+    <div class="share-foot">
+      <button id="share-revoke" class="share-remove" title="Old links stop working. People who already joined keep access.">Revoke invite links</button>
+      <button id="share-close" class="modal-cancel">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Explanation bubble shown on a blocked cross-zone drag -->
+<div id="zone-bubble"></div>
+
+<!-- Transient status toast (delete/other row operations) -->
+<div id="toast"></div>
+
+<!-- Modal (confirm dialogs / successor picker) -->
+<div id="modal-overlay" class="modal-overlay" style="display:none">
+  <div class="modal-box">
+    <h3 id="modal-title"></h3>
+    <p id="modal-body"></p>
+    <select id="modal-select" style="display:none"></select>
+    <input type="text" id="modal-text-input" style="display:none" maxlength="80">
+    <div class="modal-actions">
+      <button id="modal-cancel" class="modal-cancel">Cancel</button>
+      <button id="modal-ok" class="modal-ok">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+// 24 chars today; 32 accepted for devices still on the older firmware
+const DEVICE_ID_REGEX = /^[A-Za-z0-9\-_.~]{24,32}$/;
+// talelightUpload alone bypasses the /api/talelight/* Hosting rewrite and is
+// called via this direct Cloud Functions URL instead -- Firebase Hosting
+// enforces a hard 60-second request timeout on rewritten requests regardless
+// of the function's own (540s) timeoutSeconds, and a long story's ffmpeg
+// convert routinely exceeds that. See talelightUpload's own comment in
+// firebase/functions/index.js for the full investigation (the function
+// itself completed successfully every time; only the Hosting-proxied
+// browser request timed out). This URL is fully deterministic
+// (https://{region}-{project}.cloudfunctions.net/{functionName}, no
+// generated hash) and needs no deploy-time templating.
+// Derived from the Hosting-provided Firebase config (/__/firebase/init.js) of
+// YOUR project; /config.js (copy of config.js.example) can override it.
+const TL_CFG = window.TALELIGHT_CONFIG || {};
+const UPLOAD_URL = TL_CFG.uploadUrl ||
+  `https://${TL_CFG.functionsRegion || 'us-central1'}-${firebase.app().options.projectId}.cloudfunctions.net/talelightUpload`;
+let deviceId = null;
+let cameFromLink = false;   // this page load carried a device id in the URL (QR / share link)
+let deviceRole = null;      // 'primary' | 'secondary' for the open device
+let deviceConfig = null;    // { name, brightnessPct, volumePct }
+let deviceMembers = [];     // members list (primary only)
+let deviceFwVersion = null; // firmware the light last reported
+let currentUser = null;
+let allTracks = [];       // full list from server
+let messagesShown = 8;
+let mediaRecorder = null;
+let audioChunks = [];
+let recordedBlob = null;
+let recorderOpen = false;   // recorder form expanded (vs collapsed to its button)
+let previewAudio = null;    // in-browser preview of a message (one at a time)
+let previewTrackId = null;
+let recordingStartTime = null;
+let recElapsedBase = 0;      // seconds accumulated before the current run (pause-safe)
+let recordingDuration = 0;
+let timerInterval = null;
+let audioCtx = null;
+let analyser = null;
+let animFrameId = null;
+let stream = null;
+
+// ─── DOM refs ────────────────────────────────────────────────────────────────
+const loginScreen      = document.getElementById('login-screen');
+const main             = document.getElementById('main');
+const appHeader        = document.getElementById('app-header');
+const myDevicesScreen  = document.getElementById('my-devices-screen');
+const deviceScreen     = document.getElementById('device-screen');
+const paneMessages     = document.getElementById('pane-messages');
+const dashboardEl      = document.getElementById('dashboard');
+const dashboardLoading = document.getElementById('dashboard-loading');
+
+// ─── Firebase Auth ────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  // Stash the deviceId from a QR/short-link landing, then scrub the address
+  // bar so the visible URL stays a clean https://<project-id>.web.app/.
+  // Accepts ?deviceId=<id> or the short-link form /d/<id> the device's QR
+  // encodes (24 chars; 32 on devices still running the older firmware).
+  const shortLink = window.location.pathname.match(/^\/d\/([A-Za-z0-9\-_.~]{24,32})\/?$/);
+  if (shortLink) sessionStorage.setItem('tl_deviceId', shortLink[1]);
+
+  const params = new URLSearchParams(window.location.search);
+  const paramDeviceId = params.get('deviceId');
+  if (paramDeviceId) sessionStorage.setItem('tl_deviceId', paramDeviceId);
+  // Invite token from a share link — carried into registerDevice so a NEW
+  // member can join. Existing members never need it (the server forwards them
+  // in on membership alone), so a grandparent's repeat click just works.
+  const paramInvite = params.get('invite');
+  if (paramInvite) sessionStorage.setItem('tl_invite', paramInvite);
+  // Only a URL that actually carries a device id counts as a landing. Typing the
+  // bare domain in a tab that scanned a QR earlier used to re-run the landing
+  // flow off the stashed id — and offer to ADD a device nobody asked for.
+  cameFromLink = Boolean(shortLink || paramDeviceId);
+  if (cameFromLink) history.replaceState({}, '', '/');
+  deviceId = sessionStorage.getItem('tl_deviceId');
+
+  const auth = firebase.auth();
+
+  // Local dev: point the client SDK at the Auth emulator too, otherwise
+  // signInAnonymously() below hits real Firebase Auth and mints a token the
+  // *Functions* emulator (which expects emulator-issued tokens) will reject
+  // with "invalid signature".
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    auth.useEmulator('http://127.0.0.1:9099');
+  }
+
+  // Local dev bypass: use anonymous auth when running against the emulator
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    auth.signInAnonymously().catch(err => {
+      console.error('Anonymous auth failed:', err);
+      // Fall through to normal Google signin
+    });
+  }
+
+  document.getElementById('google-signin-btn').addEventListener('click', () => {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    // Always show Google's account chooser (the popup AND the redirect
+    // fallback below share this provider) instead of silently reusing the
+    // browser's current Google account -- on a phone signed in to several
+    // Google accounts there was otherwise no way to pick which one to use.
+    provider.setCustomParameters({ prompt: 'select_account' });
+    auth.signInWithPopup(provider).catch(err => {
+      // "Unable to save initial state. This may happen if browser
+      // sessionStorage is inaccessible." -- a real Firebase Auth SDK
+      // failure mode, not a bug in this page: it fires when the SDK can't
+      // persist auth state to sessionStorage before opening the popup.
+      // Reported in the wild specifically from iOS's Camera app QR
+      // scanner, which opens the scanned link in a restricted in-app
+      // WKWebView that partitions/blocks storage differently from full
+      // Safari -- the same URL opened directly in a real browser works
+      // fine (confirmed). signInWithRedirect is a single-navigation flow
+      // (no window.open + cross-window storage relay), which is generally
+      // more resilient than popup in exactly this kind of restricted
+      // in-app-browser context -- try it as a fallback rather than just
+      // surfacing the raw error.
+      if (err.code === 'auth/web-storage-unsupported' ||
+          /sessionStorage/i.test(err.message || '')) {
+        auth.signInWithRedirect(provider).catch(err2 => {
+          // If even redirect fails, storage really is fully blocked in
+          // this browser context -- no further client-side workaround;
+          // point the user at the fix that's actually available to them.
+          document.getElementById('login-error').textContent =
+            'Sign-in isn\'t supported in this in-app browser. Please open this page in Safari/Chrome directly (tap ••• or the share icon, then "Open in Browser") and try again.';
+        });
+        return;
+      }
+      document.getElementById('login-error').textContent = err.message;
+    });
+  });
+
+  // Completes the signInWithRedirect fallback above -- on the page load
+  // right after the redirect back from Google, the result (or a redirect-
+  // specific failure) arrives here rather than through the click handler's
+  // own .catch(), since the click that started the flow was on a previous
+  // page load. onAuthStateChanged (registered below) already handles the
+  // success case once auth state settles; this only needs to surface a
+  // redirect-specific error.
+  auth.getRedirectResult().catch(err => {
+    document.getElementById('login-error').textContent = err.message;
+  });
+
+  document.getElementById('signout-btn').addEventListener('click', () => auth.signOut());
+
+  auth.onAuthStateChanged(user => {
+    currentUser = user;
+    if (user) {
+      showApp(user);
+    } else {
+      showLogin();
+    }
+  });
+});
+
+function showLogin() {
+  loginScreen.style.display = 'flex';
+  appHeader.style.display = 'none';
+  main.style.display = 'none';
+}
+
+function showApp(user) {
+  loginScreen.style.display = 'none';
+  appHeader.style.display = 'flex';
+  main.style.display = 'block';
+
+  const avatar = document.getElementById('user-avatar');
+  if (user.photoURL) { avatar.src = user.photoURL; avatar.style.display = 'block'; }
+  document.getElementById('user-name').textContent = user.displayName || user.email;
+
+
+  // A stashed id still reopens the device the tab was last on — that convenience
+  // is fine. What it must not do is enroll: openDeviceFlow only offers to ADD
+  // when this load came from a link (see cameFromLink).
+  if (deviceId && DEVICE_ID_REGEX.test(deviceId)) {
+    openDeviceFlow(deviceId);
+  } else {
+    showPane('mydevices');
+  }
+}
+
+// QR / session landing: check membership; offer to add unknown devices.
+async function openDeviceFlow(id) {
+  try {
+    const info = await authedGet(`/api/talelight/deviceConfig?deviceId=${encodeURIComponent(id)}`);
+
+    if (!info.role) {
+      // Not a member. Joining is only ever offered for an id that arrived in
+      // this page's URL; a leftover sessionStorage id just falls back to the
+      // device list, taking its stale self with it.
+      if (!cameFromLink) {
+        sessionStorage.removeItem('tl_deviceId');
+        sessionStorage.removeItem('tl_invite');
+        deviceId = null;
+        showPane('mydevices');
+        return;
+      }
+      const invite = sessionStorage.getItem('tl_invite');
+      // Spend the landing: whatever happens next, this id has had its one
+      // chance to enroll. Without this a decline would re-prompt on every
+      // in-tab navigation back through showApp().
+      cameFromLink = false;
+      // With an invite the intent is explicit (they clicked a share link) — skip
+      // the confirm and join straight away. Without one, ask first.
+      if (!invite) {
+        const add = await showModal('New Device detected', 'Do you want to add this device?');
+        if (!add.ok) {
+          sessionStorage.removeItem('tl_deviceId');
+          sessionStorage.removeItem('tl_invite');
+          deviceId = null;
+          showPane('mydevices');
+          return;
+        }
+      }
+      try {
+        const reg = await authedPost('/api/talelight/registerDevice', { deviceId: id, invite });
+        sessionStorage.removeItem('tl_invite');
+        deviceRole   = reg.role;
+        deviceConfig = reg.config;
+        deviceFwVersion = reg.fwVersion || null;
+        deviceMembers = [];
+        showPane('device');   // recorder is inline in this view
+      } catch (err) {
+        // Most likely an expired/invalid invite on a claimed device
+        sessionStorage.removeItem('tl_invite');
+        await showModal('Can’t join this device',
+          'This invite link has expired or is invalid. Ask whoever set up the TaleLight to send you a fresh share link.',
+          null, 'OK', 'Close');
+        sessionStorage.removeItem('tl_deviceId');
+        deviceId = null;
+        showPane('mydevices');
+      }
+      return;
+    }
+
+    deviceRole    = info.role;
+    deviceConfig  = info.config;
+    deviceFwVersion = info.fwVersion || null;
+    deviceMembers = info.members || [];
+    showPane('device');
+    initDeviceView();
+  } catch (err) {
+    console.error('openDeviceFlow error:', err);
+    alert('Could not open device: ' + err.message);
+    showPane('mydevices');
+  }
+}
+
+// Two views only: the device list, and one device. Navigation is implicit —
+// picking a card opens that device, "‹‹ My Devices" goes back. The recorder
+// is not a view of its own; it sits inline under the message list.
+function showPane(name) {
+  const inDevice = (name !== 'mydevices');
+  myDevicesScreen.style.display = inDevice ? 'none' : 'block';
+  deviceScreen.style.display    = inDevice ? 'block' : 'none';
+  paneMessages.style.display    = inDevice ? 'block' : 'none';
+  if (inDevice) {
+    renderDevicePane();
+    if (allTracks.length === 0) loadTracks();
+  } else {
+    setActOnly(false);   // 3.7.46
+    loadMyDevices();
+  }
+}
+
+document.getElementById('back-to-devices').addEventListener('click', () => {
+  stopPreview();
+  closeRecorder();
+  deviceId = null;
+  sessionStorage.removeItem('tl_deviceId');
+  showPane('mydevices');
+});
+
+// ─── Recorder open / collapse ────────────────────────────────────────────────
+// Collapsed the recorder is a single button; opening reveals the form, and
+// both Save and Cancel collapse it back.
+function openRecorder() {
+  recorderOpen = true;
+  document.getElementById('record-open').style.display = 'none';
+  document.getElementById('record-form').style.display = 'block';
+}
+
+function closeRecorder() {
+  // Cleared first: stopRecording() below ends the take asynchronously, and
+  // onRecordingStop must not resurrect a cancelled recording afterwards
+  recorderOpen = false;
+  stopRecording();          // releases the mic, timer, visualiser and audio ctx
+  recordedBlob = null;
+  audioChunks = [];
+  document.getElementById('label-input').value = '';
+  document.getElementById('rec-timer').textContent = '';
+  document.getElementById('upload-status').textContent = '';
+  document.getElementById('upload-status').className = '';
+  document.getElementById('playback-section').style.display = 'none';
+  document.getElementById('send-btn').disabled = true;
+  document.getElementById('record-form').style.display = 'none';
+  document.getElementById('record-open').style.display = 'block';
+}
+
+document.getElementById('record-open').addEventListener('click', openRecorder);
+document.getElementById('cancel-btn').addEventListener('click', closeRecorder);
+
+async function loadMyDevices() {
+  const loadingEl = document.getElementById('my-devices-loading');
+  const listEl    = document.getElementById('my-devices-list');
+  const emptyEl   = document.getElementById('my-devices-empty');
+  loadingEl.style.display = 'block';
+  listEl.innerHTML = '';
+  emptyEl.style.display = 'none';
+  try {
+    const token = await getIdToken();
+    const res = await fetch('/api/talelight/myDevices', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const { devices } = await res.json();
+    loadingEl.style.display = 'none';
+    if (devices.length === 0) {
+      emptyEl.style.display = 'block';
+      return;
+    }
+    devices.forEach(d => {
+      const card = document.createElement('div');
+      card.className = 'device-card';
+      const lastSent = d.lastSentAt ? new Date(d.lastSentAt).toLocaleDateString() : '';
+      const roleLabel = d.role === 'primary' ? 'Primary owner' : 'Secondary owner';
+      card.innerHTML = `
+        <div class="device-card-icon">🌙</div>
+        <div>
+          <div class="device-card-name">${escHtml(d.name || 'TaleLight')} <span class="device-card-role">${roleLabel}</span></div>
+          <div class="device-card-id"><span class="device-card-id-label">Device Id:</span> ${escHtml(d.deviceId)}</div>
+          ${lastSent ? `<div class="device-card-meta">Last tale: ${lastSent}</div>` : ''}
+        </div>`;
+      card.addEventListener('click', () => openDevice(d.deviceId));
+      listEl.appendChild(card);
+    });
+  } catch (err) {
+    loadingEl.textContent = 'Could not load devices.';
+  }
+}
+
+async function openDevice(id) {
+  deviceId = id;
+  sessionStorage.setItem('tl_deviceId', id);
+  allTracks = [];
+  messagesShown = 8;
+  deviceRole = null;
+  deviceConfig = null;
+  deviceFwVersion = null;
+  try {
+    const info = await authedGet(`/api/talelight/deviceConfig?deviceId=${encodeURIComponent(id)}`);
+    deviceRole    = info.role;
+    deviceConfig  = info.config;
+    deviceFwVersion = info.fwVersion || null;
+    deviceMembers = info.members || [];
+  } catch (err) {
+    console.warn('deviceConfig fetch failed:', err.message);
+  }
+  showPane('device');
+  initDeviceView();
+}
+
+// ─── Device dashboard ────────────────────────────────────────────────────────
+async function initDeviceView() {
+  if (paneMessages.style.display !== 'none') await loadTracks();
+}
+
+async function getIdToken() {
+  return currentUser ? currentUser.getIdToken() : null;
+}
+
+async function authedGet(url) {
+  const token = await getIdToken();
+  const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + token } });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+async function authedPost(url, body) {
+  const token = await getIdToken();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const err = new Error(await res.text());
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+// ─── Modal ───────────────────────────────────────────────────────────────────
+// Resolves { ok, value } — value is the selected option when options given.
+function showModal(title, body, options = null, okText = 'Yes', cancelText = 'No') {
+  return new Promise(resolve => {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-body').textContent = body;
+    document.getElementById('modal-body').style.display = body ? 'block' : 'none';
+    const sel = document.getElementById('modal-select');
+    const textInput = document.getElementById('modal-text-input');
+    const isTextInput = options && options.textInput;
+    if (options && Array.isArray(options) && options.length) {
+      sel.innerHTML = options.map(o =>
+        `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join('');
+      sel.style.display = 'block';
+      textInput.style.display = 'none';
+    } else if (isTextInput) {
+      sel.style.display = 'none';
+      textInput.style.display = 'block';
+      textInput.value = options.textInput.value || '';
+      textInput.placeholder = options.textInput.placeholder || '';
+    } else {
+      sel.style.display = 'none';
+      textInput.style.display = 'none';
+    }
+    const overlay = document.getElementById('modal-overlay');
+    const okBtn = document.getElementById('modal-ok');
+    const cancelBtn = document.getElementById('modal-cancel');
+    okBtn.textContent = okText;
+    cancelBtn.textContent = cancelText;
+    overlay.style.display = 'flex';
+    if (isTextInput) { textInput.focus(); textInput.select(); }
+
+    function cleanup(result) {
+      overlay.style.display = 'none';
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      textInput.removeEventListener('keydown', onKeydown);
+      resolve(result);
+    }
+    function onOk() {
+      cleanup({ ok: true, value: isTextInput ? textInput.value : sel.value });
+    }
+    function onCancel() { cleanup({ ok: false, value: null }); }
+    function onKeydown(e) {
+      if (e.key === 'Enter') onOk();
+      else if (e.key === 'Escape') onCancel();
+    }
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    if (isTextInput) textInput.addEventListener('keydown', onKeydown);
+  });
+}
+
+// ─── Device pane ─────────────────────────────────────────────────────────────
+function renderDevicePane() {
+  const isPrimary = deviceRole === 'primary';
+  const badge = document.getElementById('role-badge');
+  badge.textContent = isPrimary ? 'Primary' : 'Secondary';
+  badge.classList.toggle('secondary', !isPrimary);
+
+  document.getElementById('device-name-input').value = deviceConfig?.name || 'TaleLight';
+  // Comes from the open device, not from config — the id exists even when a
+  // device has no config node yet. textContent, so an id can never inject markup.
+  const idLabel = document.getElementById('device-id-label');
+  idLabel.textContent = deviceId ? `(id: ${deviceId})` : '';
+  const brt = deviceConfig?.brightnessPct ?? 40;
+  const vol = deviceConfig?.volumePct ?? 50;
+  document.getElementById('brightness-slider').value = brt;
+  document.getElementById('brightness-value').textContent = brt + '%';
+  document.getElementById('volume-slider').value = vol;
+  document.getElementById('volume-value').textContent = vol + '%';
+  const oledSec = deviceConfig?.oledTimeoutSec ?? 30;
+  const sleepSec = deviceConfig?.sleepTimeoutSec ?? 3600;
+  document.getElementById('oled-timeout-slider').value = oledSec;
+  document.getElementById('oled-timeout-value').textContent = fmtMinSec(oledSec);
+  document.getElementById('sleep-timeout-slider').value = sleepSec;
+  document.getElementById('sleep-timeout-value').textContent = fmtMinSec(sleepSec);
+  // Initial track-fill colour (green at low, red at high). Subsequent drags
+  // keep the colour in sync via the 'input' listener below.
+  updateSliderColor(document.getElementById('brightness-slider'));
+  updateSliderColor(document.getElementById('volume-slider'));
+  updateSliderColor(document.getElementById('oled-timeout-slider'));
+  updateSliderColor(document.getElementById('sleep-timeout-slider'));
+
+  // Secondary sees everything read-only
+  document.getElementById('device-name-input').disabled = !isPrimary;
+  document.getElementById('brightness-slider').disabled = !isPrimary;
+  document.getElementById('volume-slider').disabled = !isPrimary;
+  document.getElementById('oled-timeout-slider').disabled = !isPrimary;
+  document.getElementById('sleep-timeout-slider').disabled = !isPrimary;
+  document.getElementById('device-save-btn').style.display = isPrimary ? 'inline-block' : 'none';
+  document.getElementById('device-config-status').textContent = '';
+  // Only the primary can invite others
+  document.getElementById('share-device-btn').style.display = isPrimary ? 'block' : 'none';
+  loadActivation();
+}
+
+// ─── Light activation (Option A, t_a2299c48) ─────────────────────────────────
+// The light makes its own key and shows a short code on its screen after a
+// sync; the primary owner types it here to bind that key to this device.
+//
+// The box is shown ONLY while there is something to do:
+//   - the light never presented a key (FW < 3.7.21): "update first", no field;
+//   - the light presented a key that is not bound yet (first activation, or a
+//     re-key after a repair / erased flash: pending > 0): code field.
+// An activated light with nothing pending gets no box at all. (Before this
+// fix the box also rendered for an activated light -- "✓ activated" plus a
+// field for a future re-key -- so it never went away after activation.)
+// While shown, the status is polled every 3 s so the box flips by itself when
+// the light is activated (here or from another tab/phone) or presents its key.
+const ACT_POLL_MS = 3000;
+const ACT_POLL_WINDOW_MS = 10 * 60 * 1000;
+const ACT_SUCCESS_MS = 5000;
+let actPollTimer = null;
+let actPollUntil = 0;
+let actPollBusy = false;
+let actWaiting = false;      // box currently shown with something to do
+let actSuccessUntil = 0;     // success flash in progress
+
+function stopActivationPoll() {
+  if (actPollTimer) clearInterval(actPollTimer);
+  actPollTimer = null;
+}
+function startActivationPoll() {
+  actPollUntil = Date.now() + ACT_POLL_WINDOW_MS;
+  if (actPollTimer || document.hidden) return;
+  actPollTimer = setInterval(() => {
+    if (document.hidden || Date.now() > actPollUntil || !actWaiting) { stopActivationPoll(); return; }
+    loadActivation(true, true);
+  }, ACT_POLL_MS);
+}
+// Hidden tab: stop. Visible / focused again: one fetch now, fresh 10-min window.
+function resumeActivationPoll() {
+  if (!actWaiting || !deviceId || document.hidden || actPollTimer) return;
+  loadActivation(true, true);
+  startActivationPoll();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopActivationPoll(); else resumeActivationPoll();
+});
+window.addEventListener('focus', resumeActivationPoll);
+
+async function loadActivation(keepStatus = false, fromPoll = false) {
+  const box = document.getElementById('activation-box');
+  if (!keepStatus) document.getElementById('activation-status').textContent = '';
+  if (deviceRole !== 'primary' || !deviceId || deviceScreen.style.display === 'none') {
+    box.style.display = 'none'; actWaiting = false; stopActivationPoll(); setActOnly(false); return;
+  }
+  if (fromPoll && actPollBusy) return;   // never more than one request in flight
+  const forId = deviceId;
+  actPollBusy = true;
+  try {
+    const token = await getIdToken();
+    const res = await fetch(`/api/talelight/deviceAuth?deviceId=${encodeURIComponent(forId)}`,
+      { headers: { 'Authorization': 'Bearer ' + token }, cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    const s = await res.json();
+    if (forId !== deviceId) return;
+    renderActivation(s);
+  } catch (err) {
+    // a failed poll keeps the box as it is; a failed first load hides it
+    if (!fromPoll) { box.style.display = 'none'; actWaiting = false; stopActivationPoll(); setActOnly(false); }
+  } finally {
+    actPollBusy = false;
+  }
+}
+
+function renderActivation(s) {
+  const box = document.getElementById('activation-box');
+  const stateEl = document.getElementById('activation-state');
+  const help = document.getElementById('activation-help');
+  const row = document.getElementById('activation-row');
+  const bound = !!s.key;
+  const waitingForCode = (s.pending || 0) > 0 || (!bound && !!s.keySeen);
+  const needsUpdate = !bound && !s.keySeen;
+
+  if (!waitingForCode && !needsUpdate) {
+    // Activated, nothing pending. If it was waiting a moment ago (activated
+    // from another tab / phone), show the success state briefly, then hide.
+    const wasWaiting = actWaiting && box.style.display !== 'none';
+    actWaiting = false;
+    stopActivationPoll();
+    if (actSuccessUntil) return;           // success flash already running
+    if (wasWaiting) showActivationSuccess();
+    else { box.style.display = 'none'; setActOnly(false); }
+    return;
+  }
+  actSuccessUntil = 0;
+  box.style.display = 'block';
+  box.classList.remove('activated');
+  // 3.7.46: a light that was never activated gets the code prompt ONLY (the
+  // QR on its screen leads straight here). A re-key of an activated light
+  // (bound + a new pending key) keeps the full view with the box on top.
+  const firstActivation = !bound;
+  const wasActOnly = deviceScreen.classList.contains('act-only');
+  setActOnly(firstActivation);
+  if (needsUpdate) {
+    // Never ask for a code the light can't show: the light has not sent a
+    // signed request yet (no key, or FW < 3.7.21).
+    stateEl.textContent = '(not yet)';
+    help.textContent = 'Press your TaleLight’s knob: it connects to Wi‑Fi and gets its code. The code box then appears here.';   // 3.7.50: the code shows on a knob press
+    row.style.display = 'none';
+    document.getElementById('act-anim').style.display = 'none';
+  } else {
+    stateEl.textContent = bound ? '(new code)' : '';
+    // 3.7.50 (t_508d5500): the light shows its QR; a knob press shows the
+    // code for 3 s (the clip beside this text shows it).
+    const how = 'Press the knob on your TaleLight once. Its screen shows a 6-character code for 3 seconds. Type it here. This makes sure only someone who is with the light can connect it.';
+    help.textContent = bound
+      ? 'This light made a new key (for example after a repair). ' + how
+      : how;
+    row.style.display = 'flex';
+    document.getElementById('act-anim').style.display = '';
+    if (firstActivation && !wasActOnly) {
+      window.scrollTo(0, 0);
+      const input = document.getElementById('activation-code');
+      try { input.focus({ preventScroll: true }); } catch (_) { input.focus(); }
+    }
+  }
+  if (!actWaiting) { actWaiting = true; startActivationPoll(); }
+}
+
+// 3.7.46: the device view shows only the activation box while on.
+function setActOnly(on) {
+  deviceScreen.classList.toggle('act-only', !!on);
+}
+
+function showActivationSuccess() {
+  const box = document.getElementById('activation-box');
+  const status = document.getElementById('activation-status');
+  actWaiting = false;
+  stopActivationPoll();
+  box.style.display = 'block';
+  box.classList.add('activated');
+  document.getElementById('activation-state').textContent = '✓';
+  document.getElementById('activation-help').textContent = 'Activated - your TaleLight is getting its tales';
+  document.getElementById('activation-row').style.display = 'none';
+  document.getElementById('act-anim').style.display = 'none';
+  status.className = '';
+  status.textContent = '';
+  actSuccessUntil = Date.now() + ACT_SUCCESS_MS;
+  const forId = deviceId;
+  setTimeout(() => {
+    actSuccessUntil = 0;
+    if (forId !== deviceId || actWaiting) return;
+    box.style.display = 'none';
+    box.classList.remove('activated');
+    // the rest of the device view (settings, tales, recorder) appears now
+    if (deviceScreen.classList.contains('act-only')) {
+      setActOnly(false);
+      if (paneMessages.style.display !== 'none') loadTracks();
+    }
+  }, ACT_SUCCESS_MS);
+}
+
+// Code formatting: the user types only the 6 characters; the field inserts
+// the dash after the 4th. Paste with or without dash/spaces, any case.
+// O/I/L read as 0/1/1, like the server's normalizeCode (Crockford base32).
+const ACT_CODE_LEN = 6;
+function actRawCode(v) {
+  return String(v || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1')
+    .replace(/[^0-9A-HJKMNP-TV-Z]/g, '').slice(0, ACT_CODE_LEN);
+}
+function actFormatCode(raw) {
+  return raw.length > 4 ? raw.slice(0, 4) + '-' + raw.slice(4) : raw;
+}
+// caret after `n` raw characters -> index in the formatted string
+function actCaretFor(n) { return n > 4 ? n + 1 : n; }
+function actApplyFormat(input) {
+  const caret = input.selectionStart == null ? input.value.length : input.selectionStart;
+  const rawBefore = actRawCode(input.value.slice(0, caret)).length;
+  const raw = actRawCode(input.value);
+  const formatted = actFormatCode(raw);
+  if (input.value !== formatted) input.value = formatted;
+  if (document.activeElement === input) {
+    const c = actCaretFor(Math.min(rawBefore, raw.length));
+    input.setSelectionRange(c, c);
+  }
+}
+const actInput = document.getElementById('activation-code');
+actInput.addEventListener('input', () => {
+  actApplyFormat(actInput);
+  const st = document.getElementById('activation-status');
+  if (st.className === 'error') { st.className = ''; st.textContent = ''; }   // stale "wrong code"
+});
+actInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { document.getElementById('activation-btn').click(); return; }
+  // Backspace right after the dash (or Delete right before it) removes the
+  // neighbouring character instead of getting stuck on the auto-inserted dash.
+  const a = actInput.selectionStart, b = actInput.selectionEnd, v = actInput.value;
+  if (a !== b) return;
+  if (e.key === 'Backspace' && a > 0 && v[a - 1] === '-') {
+    e.preventDefault();
+    actInput.value = actFormatCode(actRawCode(v.slice(0, a - 2) + v.slice(a)));
+    const c = actCaretFor(actRawCode(v.slice(0, a - 2)).length);
+    actInput.setSelectionRange(c, c);
+  } else if (e.key === 'Delete' && v[a] === '-') {
+    e.preventDefault();
+    actInput.value = actFormatCode(actRawCode(v.slice(0, a) + v.slice(a + 2)));
+    actInput.setSelectionRange(a, a);
+  }
+});
+
+document.getElementById('activation-btn').addEventListener('click', async () => {
+  const input = document.getElementById('activation-code');
+  const status = document.getElementById('activation-status');
+  const raw = actRawCode(input.value);
+  if (raw.length !== ACT_CODE_LEN) {
+    status.className = 'error';
+    status.textContent = raw.length ? 'The code has 6 characters, like K7Q2-9X.' : '';
+    input.focus();
+    return;
+  }
+  const code = actFormatCode(raw);
+  const btn = document.getElementById('activation-btn');
+  btn.disabled = true;
+  status.className = '';
+  status.textContent = 'Checking…';
+  try {
+    const token = await getIdToken();
+    const res = await fetch('/api/talelight/deviceAuth', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId, code }),
+    });
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (res.ok) {
+      input.value = '';
+      showActivationSuccess();
+    } else {
+      status.className = 'error';
+      const retryMin = Math.max(1, Math.ceil((body.retryAfterSec || 900) / 60));
+      const retryAt = new Date(Date.now() + (body.retryAfterSec || 900) * 1000)
+        .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const left = body.attemptsLeft;
+      status.textContent =
+        res.status === 404 ? `Wrong code. Check the code on your TaleLight and try again${left != null ? ` (${left} ${left === 1 ? 'try' : 'tries'} left)` : ''}.` :
+        res.status === 410 ? 'That code has expired. Your TaleLight shows a new one - click its knob to see it.' :
+        res.status === 429 ? (body.codeReset
+          ? `Too many wrong codes. For your security your TaleLight now shows a NEW code. Try again in ${retryMin} minutes (at ${retryAt}).`
+          : `Too many wrong codes. Try again in ${retryMin} minutes (at ${retryAt}).`) :
+        res.status === 403 ? 'Only the primary owner can activate this light.' :
+        'Could not activate. Please try again.';
+      if (res.status === 429) input.value = '';
+    }
+  } catch (err) {
+    status.className = 'error';
+    status.textContent = 'Could not activate. Please try again.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Helper: shift the slider's track fill from green (low) to red (high).
+// The "horizontal line" the user sees is the filled portion; accent-color
+// paints it, so we just swap the colour based on the current value.
+function updateSliderColor(slider) {
+  const pct = Number(slider.value) / Number(slider.max || 100);
+  // Hue 120 (green) at 0%  →  0 (red) at 100%
+  const hue = Math.round(120 * (1 - pct));
+  const color = `hsl(${hue}, 75%, 45%)`;
+  slider.style.accentColor = color;
+  // Also expose it as a custom property so the :active (pressed) override
+  // below can match the current colour instead of a fixed fallback.
+  slider.style.setProperty('--slider-color', color);
+}
+
+function updateSliderDisplay(slider, valueEl) {
+  valueEl.textContent = slider.value + '%';
+  updateSliderColor(slider);
+}
+
+// Formats a seconds value as "Xm" / "Xm Ys" / "Ys" for the OLED/sleep
+// timeout sliders, which store/transmit seconds (matching the server's
+// clampStep() unit) but are far more readable to a user as minutes.
+function fmtMinSec(totalSec) {
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  if (m === 0) return `${s}s`;
+  if (s === 0) return `${m}m`;
+  return `${m}m ${s}s`;
+}
+
+
+// Same green->red accent-color treatment as updateSliderColor, but with a
+// caller-supplied text formatter instead of the fixed '%' suffix -- used by
+// the OLED/sleep timeout sliders (minutes/seconds display, not percent).
+function updateTimeoutSliderDisplay(slider, valueEl) {
+  valueEl.textContent = fmtMinSec(Number(slider.value));
+  updateSliderColor(slider);
+}
+
+// Distinguish a plain click on the track from an actual thumb drag.
+// Native <input type="range"> jumps the value on any track click — and
+// preventDefault() on mousedown does NOT reliably stop that jump in Chrome,
+// so we let the jump happen and revert it afterwards if no real drag
+// (pointer movement) occurred between press and release. Only a genuine
+// drag (or a keyboard adjustment, which never sets pointerDownAt) is
+// allowed to update the displayed value/color.
+function setupClickVsDrag(slider, onDragOrKeyboardInput) {
+  let pointerDownAt = null; // { x, value } at the moment the pointer went down
+  let dragged = false;
+  const DRAG_THRESHOLD_PX = 3;
+
+  slider.addEventListener('pointerdown', e => {
+    pointerDownAt = { x: e.clientX, value: slider.value };
+    dragged = false;
+    slider.setPointerCapture(e.pointerId);
+  });
+
+  slider.addEventListener('pointermove', e => {
+    if (!pointerDownAt || dragged) return;
+    if (Math.abs(e.clientX - pointerDownAt.x) > DRAG_THRESHOLD_PX) dragged = true;
+  });
+
+  slider.addEventListener('pointerup', () => {
+    if (pointerDownAt && !dragged) {
+      // Plain click, no drag: undo the native jump. Setting .value directly
+      // does not fire 'input', so the display was never touched for this click.
+      slider.value = pointerDownAt.value;
+    }
+    pointerDownAt = null;
+    dragged = false;
+  });
+
+  slider.addEventListener('input', e => {
+    // Swallow the click-jump's input event; only real drags (or keyboard,
+    // which leaves pointerDownAt null) reach the display update.
+    if (pointerDownAt && !dragged) return;
+    onDragOrKeyboardInput(e);
+  });
+}
+
+const brightnessSliderEl = document.getElementById('brightness-slider');
+const volumeSliderEl = document.getElementById('volume-slider');
+const brightnessValueEl = document.getElementById('brightness-value');
+const volumeValueEl = document.getElementById('volume-value');
+const oledTimeoutSliderEl = document.getElementById('oled-timeout-slider');
+const sleepTimeoutSliderEl = document.getElementById('sleep-timeout-slider');
+const oledTimeoutValueEl = document.getElementById('oled-timeout-value');
+const sleepTimeoutValueEl = document.getElementById('sleep-timeout-value');
+
+setupClickVsDrag(brightnessSliderEl, () => updateSliderDisplay(brightnessSliderEl, brightnessValueEl));
+setupClickVsDrag(volumeSliderEl, () => updateSliderDisplay(volumeSliderEl, volumeValueEl));
+setupClickVsDrag(oledTimeoutSliderEl, () => updateTimeoutSliderDisplay(oledTimeoutSliderEl, oledTimeoutValueEl));
+setupClickVsDrag(sleepTimeoutSliderEl, () => updateTimeoutSliderDisplay(sleepTimeoutSliderEl, sleepTimeoutValueEl));
+
+// ─── Share device (primary invites secondaries) ─────────────────────────────
+// Client-side only: the invite link is handed to the OS share sheet / a deep
+// link, so email/WhatsApp/SMS all work with zero backend messaging cost.
+// Names the device so the recipient knows which TaleLight they're joining.
+function shareMessage() {
+  const name = (deviceConfig && deviceConfig.name) ? deviceConfig.name : 'our TaleLight';
+  return `Join our TaleLight so you can send voice tales to ${name}`;
+}
+let shareLink = '';
+
+document.getElementById('share-device-btn').addEventListener('click', async () => {
+  const overlay = document.getElementById('share-overlay');
+  const linkEl = document.getElementById('share-link');
+  linkEl.value = 'Generating link…';
+  document.getElementById('share-revoke').disabled = false;
+  document.querySelectorAll('#share-overlay .share-b').forEach(b => { b.disabled = false; });
+  linkEl.placeholder = '';
+  overlay.style.display = 'flex';
+  document.getElementById('share-native').style.display = navigator.share ? '' : 'none';
+  try {
+    const r = await authedPost('/api/talelight/createInvite', { deviceId });
+    shareLink = `${location.origin}/?deviceId=${encodeURIComponent(deviceId)}&invite=${encodeURIComponent(r.token)}`;
+    linkEl.value = shareLink;
+  } catch (e) { linkEl.value = ''; toast('Could not create a share link: ' + e.message, true); }
+  // Refresh the member list so newly-joined family show up, then render it
+  try {
+    const info = await authedGet(`/api/talelight/deviceConfig?deviceId=${encodeURIComponent(deviceId)}`);
+    if (info.members) deviceMembers = info.members;
+  } catch {}
+  renderShareMembers();
+});
+
+// Family members list (secondaries) with a Remove action — the "un-share with
+// this person" complement to invites. Revoking an invite only stops new joins;
+// this drops someone who already joined.
+function renderShareMembers() {
+  const box = document.getElementById('share-members');
+  const secondaries = (deviceMembers || []).filter(m => m.role !== 'primary');
+  if (!secondaries.length) {
+    box.innerHTML = '<div class="share-empty">No one else yet — share a link above to add family.</div>';
+    return;
+  }
+  box.innerHTML = '';
+  secondaries.forEach(m => {
+    const row = document.createElement('div');
+    row.className = 'share-member';
+    row.innerHTML = `<span>${escHtml(m.name || 'Member')}</span>`;
+    const btn = document.createElement('button');
+    btn.className = 'share-remove';
+    btn.textContent = 'Remove';
+    btn.addEventListener('click', async () => {
+      const ok = await showModal('Remove this person?',
+        `${m.name || 'This member'} will lose access to the device. You can re-invite them later.`,
+        null, 'Remove', 'Cancel');
+      if (!ok.ok) return;
+      btn.disabled = true;
+      try {
+        await authedPost('/api/talelight/removeMember', { deviceId, uid: m.uid });
+        deviceMembers = deviceMembers.filter(x => x.uid !== m.uid);
+        renderShareMembers();
+        toast('Removed');
+      } catch (e) { btn.disabled = false; toast(e.message, true); }
+    });
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+// t_f75ac6e8: "Revoke invite links" (primary only, like the whole share
+// panel). Kills every outstanding invite link, including the one shown above;
+// people who already joined keep access (remove them one by one above).
+// Opening Sharing again makes a fresh link.
+document.getElementById('share-revoke').addEventListener('click', async () => {
+  const btn = document.getElementById('share-revoke');
+  const ok = await showModal('Revoke invite links?',
+    'Every invite link you sent stops working, so no one new can join with it. People who already joined keep access. Open Sharing again for a new link.',
+    null, 'Revoke', 'Cancel');
+  if (!ok.ok) return;
+  btn.disabled = true;
+  try {
+    await authedPost('/api/talelight/revokeInvites', { deviceId });
+    shareLink = '';
+    const linkEl = document.getElementById('share-link');
+    linkEl.value = '';
+    linkEl.placeholder = 'Links revoked. Open Sharing again for a new link.';
+    document.querySelectorAll('#share-overlay .share-b').forEach(b => { b.disabled = true; });
+    toast('Invite links revoked');
+  } catch (e) { btn.disabled = false; toast('Could not revoke the links: ' + e.message, true); }
+});
+document.getElementById('share-close').addEventListener('click',
+  () => document.getElementById('share-overlay').style.display = 'none');
+
+const shareBody = () => shareMessage() + ' ' + shareLink;
+document.getElementById('share-native').addEventListener('click', () => {
+  if (navigator.share) navigator.share({ title: 'TaleLight', text: shareMessage(), url: shareLink }).catch(() => {});
+});
+document.getElementById('share-whatsapp').addEventListener('click', () =>
+  window.open('https://wa.me/?text=' + encodeURIComponent(shareBody()), '_blank'));
+document.getElementById('share-sms').addEventListener('click', () =>
+  window.location.href = 'sms:?&body=' + encodeURIComponent(shareBody()));
+document.getElementById('share-email').addEventListener('click', () =>
+  window.location.href = 'mailto:?subject=' + encodeURIComponent('Join our TaleLight') +
+    '&body=' + encodeURIComponent(shareMessage() + '\n\n' + shareLink));
+async function copyShareLink() {
+  if (!shareLink) return;
+  try { await navigator.clipboard.writeText(shareLink); toast('Link copied'); }
+  catch { const el = document.getElementById('share-link'); el.select(); document.execCommand('copy'); toast('Link copied'); }
+}
+document.getElementById('share-copy').addEventListener('click', copyShareLink);
+// Clicking the link field itself copies it too
+document.getElementById('share-link').addEventListener('click', copyShareLink);
+
+document.getElementById('device-save-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('device-save-btn');
+  const statusEl = document.getElementById('device-config-status');
+  btn.disabled = true;
+  statusEl.textContent = '';
+  try {
+    const name = document.getElementById('device-name-input').value.trim();
+    const brightnessPct = Number(document.getElementById('brightness-slider').value);
+    const volumePct = Number(document.getElementById('volume-slider').value);
+    const oledTimeoutSec = Number(document.getElementById('oled-timeout-slider').value);
+    const sleepTimeoutSec = Number(document.getElementById('sleep-timeout-slider').value);
+    // FW 3.7.34: no touch settings here (admin console only); the stored
+    // sensitivity / touch input are left as they are.
+    const body = { deviceId, name, brightnessPct, volumePct, oledTimeoutSec, sleepTimeoutSec };
+    await authedPost('/api/talelight/setDeviceConfig', body);
+    deviceConfig = { ...(deviceConfig || {}), name, brightnessPct, volumePct, oledTimeoutSec, sleepTimeoutSec };
+    statusEl.textContent = '✓ Saved — the device applies it on its next check-in.';
+  } catch (err) {
+    statusEl.textContent = 'Error: ' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('forget-device-btn').addEventListener('click', async () => {
+  const confirmMsg = deviceRole === 'primary'
+    ? 'You are the primary owner. If other family members use this device, one of them will take over; otherwise it becomes unclaimed. Forget it?'
+    : 'This removes the device from your account. You can re-add it any time by scanning its QR. Forget it?';
+  const first = await showModal('Forget this device?', confirmMsg, null, 'Forget', 'Cancel');
+  if (!first.ok) return;
+
+  try {
+    await authedPost('/api/talelight/forgetDevice', { deviceId });
+  } catch (err) {
+    // Primary with several secondaries — must appoint a successor
+    let payload = null;
+    try { payload = JSON.parse(err.message); } catch (_) {}
+    if (err.status === 409 && payload?.needSuccessor) {
+      const pick = await showModal(
+        'Appoint a successor',
+        'Several family members use this device. Choose who becomes its primary owner:',
+        payload.secondaries.map(s => ({ value: s.uid, label: s.name || s.uid })),
+        'Transfer & Forget', 'Cancel'
+      );
+      if (!pick.ok) return;
+      try {
+        await authedPost('/api/talelight/forgetDevice', { deviceId, successorUid: pick.value });
+      } catch (e2) {
+        alert('Could not forget device: ' + e2.message);
+        return;
+      }
+    } else {
+      alert('Could not forget device: ' + err.message);
+      return;
+    }
+  }
+
+  sessionStorage.removeItem('tl_deviceId');
+  deviceId = null; deviceRole = null; deviceConfig = null; deviceMembers = []; deviceFwVersion = null;
+  allTracks = [];
+  showPane('mydevices');
+});
+
+async function loadTracks() {
+  dashboardLoading.style.display = 'block';
+  dashboardEl.style.display = 'none';
+  try {
+    const token = await getIdToken();
+    const res = await fetch(`/api/talelight/allTracks?deviceId=${encodeURIComponent(deviceId)}`, {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    allTracks = data.tracks || [];
+    renderDashboard();
+  } catch (err) {
+    console.error('loadTracks error:', err);
+    dashboardLoading.textContent = 'Could not load tales.';
+  }
+}
+
+function formatDate(d) {
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${String(d.getDate()).padStart(2,'0')}/${months[d.getMonth()]}/${d.getFullYear()}`;
+}
+
+// Three zones — pinned (top), normal, hidden (bottom) — mirroring the server's
+// sortTracksByZone. Within a zone: playOrder, then send time.
+function trackZone(t) { return t.pinned ? 0 : (t.hidden ? 2 : 1); }
+function sortedTracks() {
+  return [...allTracks].sort((a, b) =>
+    trackZone(a) - trackZone(b) ||
+    (a.playOrder || 0) - (b.playOrder || 0) ||
+    (a.sentAt || 0) - (b.sentAt || 0));
+}
+const ZONE_LABELS = { 0: 'Pinned', 2: 'Hidden' };
+
+// FLIP: run `mutate` (which changes flags/order + re-renders), animating each
+// still-rendered row from its old box to its new one. Used for own-action
+// pin/hide re-sorts so the row visibly slides to its new zone.
+function flipReorder(mutate) {
+  const container = document.getElementById('messages-list');
+  const boxOf = () => {
+    const m = new Map();
+    for (const el of container.children)
+      if (el.dataset.trackId) m.set(el.dataset.trackId, el.getBoundingClientRect());
+    return m;
+  };
+  const first = boxOf();
+  mutate();
+  const last = boxOf();
+  for (const [id, f] of first) {
+    const el = container.querySelector(`.track-item[data-track-id="${CSS.escape(id)}"]`);
+    const l = last.get(id);
+    if (!el || !l) continue;
+    const dx = f.left - l.left, dy = f.top - l.top;
+    if (!dx && !dy) continue;
+    el.style.transition = 'none';
+    el.style.transform = `translate(${dx}px, ${dy}px)`;
+    requestAnimationFrame(() => {
+      el.style.transition = 'transform 300ms ease';
+      el.style.transform = '';
+    });
+  }
+}
+
+function renderDashboard() {
+  dashboardLoading.style.display = 'none';
+  dashboardEl.style.display = 'flex';
+
+  renderList('messages-list', 'more-messages-btn', sortedTracks(), messagesShown,
+             (n) => { messagesShown = n; renderDashboard(); });
+  ensureSortable();
+}
+
+// ─── Drag-and-drop ordering (primary only) ──────────────────────────────────
+let sortableInstance = null;
+
+function ensureSortable() {
+  if (sortableInstance || deviceRole !== 'primary' || typeof Sortable === 'undefined') return;
+  const container = document.getElementById('messages-list');
+  sortableInstance = new Sortable(container, {
+    handle: '.drag-handle',
+    animation: 150,
+    onEnd: saveNewOrder,
+    // Drag is confined to a zone. Returning false cancels the move; when the
+    // dragged row would cross into another zone, explain why with a bubble.
+    onMove: (evt, originalEvent) => {
+      const dz = evt.dragged?.dataset.zone;
+      const rz = evt.related?.dataset.zone;
+      if (dz != null && rz != null && dz !== rz) {
+        showZoneBubble(dz, rz, originalEvent);
+        return false;
+      }
+      hideZoneBubble();
+      return true;
+    },
+  });
+}
+
+let zoneBubbleTimer = null;
+function showZoneBubble(draggedZone, relatedZone, ev) {
+  const bubble = document.getElementById('zone-bubble');
+  // Message keyed on what the user is trying to do
+  let msg;
+  if (draggedZone === '0')      msg = 'Pinned tales stay at the top. Unpin it first to move it down.';
+  else if (draggedZone === '2') msg = 'Hidden tales stay at the bottom. Un-hide it first to move it up.';
+  else if (relatedZone === '0') msg = 'Only pinned tales go above the line. Pin it to move it up.';
+  else                          msg = 'Hidden tales stay at the bottom. This tale can’t go below them.';
+  bubble.textContent = msg;
+  bubble.style.display = 'block';
+  const x = ev && ev.clientX != null ? ev.clientX : window.innerWidth / 2;
+  const y = ev && ev.clientY != null ? ev.clientY : window.innerHeight / 2;
+  bubble.style.left = Math.min(x + 12, window.innerWidth - 232) + 'px';
+  bubble.style.top  = (y + 12) + 'px';
+  requestAnimationFrame(() => bubble.classList.add('show'));
+  clearTimeout(zoneBubbleTimer);
+  zoneBubbleTimer = setTimeout(hideZoneBubble, 2200);
+}
+function hideZoneBubble() {
+  const bubble = document.getElementById('zone-bubble');
+  bubble.classList.remove('show');
+  clearTimeout(zoneBubbleTimer);
+  zoneBubbleTimer = setTimeout(() => { bubble.style.display = 'none'; }, 200);
+}
+
+async function saveNewOrder() {
+  const container = document.getElementById('messages-list');
+  const visibleIds = [...container.children]
+    .map(el => el.dataset.trackId).filter(Boolean);
+  if (visibleIds.length < 2) return;
+
+  // Full order = reordered visible rows + the not-yet-shown tail, unchanged
+  const tail = sortedTracks().map(t => t.trackId).filter(id => !visibleIds.includes(id));
+  const order = [...visibleIds, ...tail];
+
+  // Optimistic local update so the list doesn't snap back while saving
+  order.forEach((id, i) => {
+    const t = allTracks.find(t => t.trackId === id);
+    if (t) t.playOrder = i + 1;
+  });
+
+  try {
+    await authedPost('/api/talelight/reorderTracks', { deviceId, order });
+  } catch (err) {
+    alert('Could not save the new order: ' + err.message);
+    await loadTracks();   // resync with the server's truth
+  }
+}
+
+function renderList(listId, moreBtnId, tracks, shown, onShowMore) {
+  const container = document.getElementById(listId);
+  const moreBtn   = document.getElementById(moreBtnId);
+  container.innerHTML = '';
+
+  if (tracks.length === 0) {
+    container.innerHTML = '<div class="empty-list">No tales yet</div>';
+    moreBtn.style.display = 'none';
+    return;
+  }
+
+  const slice = tracks.slice(0, shown);
+  let prevZone = null;
+  slice.forEach(track => {
+    const el = buildTrackItem(track);
+    const zone = trackZone(track);
+    // Label the first row of the pinned and hidden zones (a soft section rule)
+    if (zone !== prevZone && ZONE_LABELS[zone]) {
+      el.classList.add('zone-start');
+      el.dataset.zoneLabel = ZONE_LABELS[zone];
+    }
+    prevZone = zone;
+    container.appendChild(el);
+  });
+
+  if (tracks.length > shown) {
+    moreBtn.style.display = 'block';
+    moreBtn.onclick = () => onShowMore(shown + 5);
+  } else {
+    moreBtn.style.display = 'none';
+  }
+}
+
+function buildTrackItem(track) {
+  const div = document.createElement('div');
+  div.className = 'track-item';
+  div.dataset.trackId = track.trackId;
+  div.dataset.zone    = trackZone(track);   // drag guard reads this
+  if (track.pinned) div.classList.add('pinned');
+  if (track.hidden) div.classList.add('hidden');
+
+  const date = new Date(track.sentAt);
+  const dateStr = formatDate(date) + ' ' + date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  const dur = track.durationSeconds ? `${Math.round(track.durationSeconds)}s` : '';
+  const sender = track.senderName || '';
+
+  // Played state as reported by the device on its syncs
+  const played = !!track.wasPlayed;
+  const chip = played
+    ? '<span class="track-chip played">✓ Played</span>'
+    : '<span class="track-chip new">● Unplayed</span>';
+
+  const isPrimary = deviceRole === 'primary';
+  // Primary edit actions (pin/hide/rename/delete) all live in a ⋯ overflow menu
+  // so the row stays compact. Download is offered to everyone who sees the list.
+  const moreBtn = isPrimary ? `<button class="btn-more" title="More">⋯</button>` : '';
+  const dlInline = isPrimary ? '' : `<button class="btn-download" title="Download">⬇</button>`;
+
+  // Only pinned/normal rows are draggable; hidden sit fixed at the bottom
+  const handle = (isPrimary && !track.hidden)
+    ? '<span class="drag-handle" title="Drag to reorder">⠿</span>' : '';
+
+  const pinMark  = track.pinned ? '<span class="pin-marker">📌</span>' : '';
+  const hideMark = track.hidden ? '<span class="hide-marker" title="Hidden">🙈</span>' : '';
+
+  // Rendered from state, not hardcoded: the list is rebuilt on delete/rename/
+  // reorder/refresh, and a preview playing through one of those must keep
+  // showing Stop on its own row
+  const playing = (previewTrackId === track.trackId);
+
+  div.innerHTML = `
+    <div class="track-label" title="${escHtml(track.label)}">${handle}${pinMark}${hideMark}${escHtml(track.label)} ${chip}</div>
+    <div class="track-meta">${escHtml(sender)} · ${dateStr}${dur ? ' · ' + dur : ''}</div>
+    <div class="track-actions">
+      <button class="btn-play" title="${playing ? 'Stop' : 'Play'}">${playing ? '⏹ Stop' : '▶ Play'}</button>${dlInline}${moreBtn}
+    </div>`;
+
+  div.querySelector('.btn-play').addEventListener('click', () => playTrack(track));
+  if (isPrimary) {
+    div.querySelector('.btn-more').addEventListener('click', (e) => openRowMenu(e, track, div));
+  } else {
+    div.querySelector('.btn-download').addEventListener('click', () => downloadTrackAudio(track));
+  }
+
+  return div;
+}
+
+// ─── Overflow (⋯) row menu ───────────────────────────────────────────────────
+function closeRowMenu() {
+  document.querySelectorAll('.row-menu').forEach(m => m.remove());
+  document.removeEventListener('click', closeRowMenu);
+}
+
+function openRowMenu(evt, track, itemEl) {
+  evt.stopPropagation();
+  const already = itemEl.querySelector('.row-menu');
+  closeRowMenu();
+  if (already) return;   // second click closes
+
+  const menu = document.createElement('div');
+  menu.className = 'row-menu';
+  menu.innerHTML = `
+    <button data-act="pin">${track.pinned ? '📌 Unpin' : '📌 Pin to top'}</button>
+    <button data-act="hide">${track.hidden ? '👁 Un-hide' : '🙈 Hide'}</button>
+    <button data-act="download">⬇ Download</button>
+    <button data-act="rename">✏ Rename</button>
+    <button data-act="delete" class="danger">🗑 Delete</button>`;
+  menu.addEventListener('click', (e) => e.stopPropagation());
+  menu.querySelector('[data-act="pin"]').onclick      = () => { closeRowMenu(); togglePin(track); };
+  menu.querySelector('[data-act="hide"]').onclick     = () => { closeRowMenu(); toggleHide(track); };
+  menu.querySelector('[data-act="download"]').onclick = () => { closeRowMenu(); downloadTrackAudio(track); };
+  menu.querySelector('[data-act="rename"]').onclick   = () => { closeRowMenu(); renameTrack(track, itemEl); };
+  menu.querySelector('[data-act="delete"]').onclick   = () => { closeRowMenu(); deleteTrack(track.trackId, itemEl); };
+  itemEl.querySelector('.track-actions').appendChild(menu);
+  // Close on any outside click (deferred so this same click doesn't trigger it)
+  setTimeout(() => document.addEventListener('click', closeRowMenu), 0);
+}
+
+// ─── Pin / Hide (own-action, animated) ───────────────────────────────────────
+function minPlayOrder() {
+  return allTracks.reduce((m, t) => Math.min(m, t.playOrder || 0), 0);
+}
+function maxPlayOrder() {
+  return allTracks.reduce((m, t) => Math.max(m, t.playOrder || 0), 0);
+}
+
+async function togglePin(track) {
+  const pinned = !track.pinned;
+  flipReorder(() => {
+    track.pinned = pinned;
+    if (pinned) { track.hidden = false; track.playOrder = minPlayOrder() - 1; }
+    renderDashboard();
+  });
+  try {
+    await authedPost('/api/talelight/setPinned', { deviceId, trackId: track.trackId, pinned });
+  } catch (err) {
+    alert('Could not update pin: ' + err.message);
+    await loadTracks();
+  }
+}
+
+async function toggleHide(track) {
+  const hidden = !track.hidden;
+  flipReorder(() => {
+    track.hidden = hidden;
+    if (hidden) { track.pinned = false; track.playOrder = maxPlayOrder() + 1; }
+    renderDashboard();
+  });
+  try {
+    await authedPost('/api/talelight/setHidden', { deviceId, trackId: track.trackId, hidden });
+  } catch (err) {
+    alert('Could not update hidden: ' + err.message);
+    await loadTracks();
+  }
+}
+
+async function downloadTrackAudio(track) {
+  // t_f8420342: a signed download URL from the server (members only), then a
+  // plain link download (see tale-download.js).
+  const r = await taleDownloadTrack(getIdToken, deviceId, track.trackId, track.label);
+  if (!r.ok) { alert('Could not download the audio: ' + r.reason + '.'); return; }
+}
+
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─── Track actions ───────────────────────────────────────────────────────────
+// One preview at a time. The <audio> used to be created per click and then
+// orphaned, so nothing could stop it and clicks stacked overlapping playback.
+function setPlayButton(trackId, playing) {
+  const btn = document.querySelector(
+    `.track-item[data-track-id="${CSS.escape(trackId)}"] .btn-play`);
+  if (!btn) return;   // row not rendered (filtered out, or list re-rendered)
+  btn.textContent = playing ? '⏹ Stop' : '▶ Play';
+  btn.title       = playing ? 'Stop'   : 'Play';
+}
+
+function stopPreview() {
+  if (!previewAudio) return;
+  const p = previewAudio;
+  previewAudio = null;
+  p.stop();
+  const id = previewTrackId;
+  previewTrackId = null;
+  if (id) setPlayButton(id, false);
+}
+
+function playTrack(track) {
+  const clickedPlaying = (previewTrackId === track.trackId);
+  stopPreview();                 // playing another one always stops the first
+  if (clickedPlaying) return;    // this row's button said Stop — done
+
+  // t_f8420342: the audio comes from a short-lived signed URL (members only);
+  // taleAudioPlayer() fetches it and renews it if it expires while paused.
+  const player = taleAudioPlayer(getIdToken, deviceId, track.trackId);
+  previewAudio   = player;
+  previewTrackId = track.trackId;
+  const mine = () => previewAudio === player;
+  player.audio.addEventListener('ended', () => { if (mine()) stopPreview(); });
+  player.audio.addEventListener('error', () => { if (mine()) stopPreview(); });
+  player.start().catch(err => {
+    if (!mine()) return;
+    stopPreview();
+    alert('Could not play: ' + (err.reason || err.message) + '.');
+  });
+  setPlayButton(track.trackId, true);
+}
+
+async function deleteTrack(trackId, itemEl) {
+  const r = await showModal('Delete this tale?',
+    'It will be removed from the light at its next check-in, and its audio is deleted from our servers now (storage backups clear within 7 days). This can’t be undone.', null, 'Delete', 'Cancel');
+  if (!r.ok) return;
+  if (previewTrackId === trackId) stopPreview();   // its row is about to vanish
+  setRowBusy(itemEl, 'Deleting…');
+  try {
+    await authedPost('/api/talelight/deleteTrack', { deviceId, trackId });
+    // Collapse the row out, then rebuild the list from the mutated state
+    itemEl.style.maxHeight = itemEl.scrollHeight + 'px';
+    requestAnimationFrame(() => itemEl.classList.add('removing'));
+    setTimeout(() => {
+      allTracks = allTracks.filter(t => t.trackId !== trackId);
+      renderDashboard();
+    }, 230);
+    toast('Tale deleted');
+  } catch (err) {
+    renderDashboard();   // restore the row (and its buttons)
+    toast('Couldn’t delete: ' + err.message, true);
+  }
+}
+
+// Replace a row's action buttons with an inline spinner while an operation runs
+function setRowBusy(itemEl, label) {
+  const actions = itemEl.querySelector('.track-actions');
+  if (actions) actions.innerHTML =
+    `<span class="row-busy"><span class="spinner"></span> ${label}</span>`;
+}
+
+let toastTimer = null;
+function toast(msg, isErr = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.toggle('err', !!isErr);
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+async function renameTrack(track, itemEl) {
+  const { ok, value } = await showModal(
+    'Rename tale', '', { textInput: { value: track.label, placeholder: 'Tale title' } },
+    'Rename', 'Cancel');
+  if (!ok) return;
+  const newLabel = value.trim();
+  if (newLabel === '' || newLabel === track.label) return;
+  itemEl.style.opacity = '0.5';
+  try {
+    const token = await getIdToken();
+    const res = await fetch('/api/talelight/renameTrack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ deviceId, trackId: track.trackId, label: newLabel })
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const t = allTracks.find(t => t.trackId === track.trackId);
+    if (t) t.label = newLabel;
+    renderDashboard();
+  } catch (err) {
+    itemEl.style.opacity = '1';
+    toast('Could not rename: ' + err.message, true);
+  }
+}
+
+// ─── Message title ───────────────────────────────────────────────────────────
+function getSelectedLabel() {
+  return document.getElementById('label-input').value.trim();
+}
+
+// ─── Audio recording ─────────────────────────────────────────────────────────
+document.getElementById('record-btn').addEventListener('click', startRecording);
+document.getElementById('pause-btn').addEventListener('click', togglePause);
+document.getElementById('stop-btn').addEventListener('click', stopRecording);
+// Drag-and-drop upload area -- click opens the native file browser (same
+// as StoryBox's upload-story-dropzone), drop accepts an audio file
+// directly. Mirrors StoryBox's wireDropZone() in app.js exactly.
+wireUploadDropZone('upload-dropzone', 'upload-input', onUploadFile);
+
+function wireUploadDropZone(zoneId, inputId, onChangeHandler) {
+  const zone  = document.getElementById(zoneId);
+  const input = document.getElementById(inputId);
+  zone.addEventListener('click', () => { if (!zone.classList.contains('disabled')) input.click(); });
+  zone.addEventListener('dragover', e => {
+    e.preventDefault();
+    if (!zone.classList.contains('disabled')) zone.classList.add('drag-over');
+  });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    if (zone.classList.contains('disabled')) return;
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) {
+      toast('Please drop an audio file', true);
+      return;
+    }
+    onChangeHandler({ target: { files: [file], value: '' } });
+  });
+  input.addEventListener('change', onChangeHandler);
+}
+
+// Show only the buttons that apply to the current recorder state.
+// idle → Record + drop zone; recording → Pause + Stop; paused → Resume + Stop.
+function setRecCtrls(state) {
+  const rec = document.getElementById('record-btn');
+  const pause = document.getElementById('pause-btn');
+  const stop = document.getElementById('stop-btn');
+  const dropzone = document.getElementById('upload-dropzone');
+  const recording = state === 'recording' || state === 'paused';
+  rec.style.display  = recording ? 'none' : '';
+  dropzone.style.display = recording ? 'none' : '';
+  pause.style.display = recording ? '' : 'none';
+  stop.style.display  = recording ? '' : 'none';
+  pause.textContent = state === 'paused' ? '▶ Resume' : '⏸ Pause';
+}
+
+async function startRecording() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    alert('Microphone access denied: ' + err.message);
+    return;
+  }
+
+  recordedBlob = null;
+  audioChunks = [];
+  document.getElementById('playback-section').style.display = 'none';
+  document.getElementById('send-btn').disabled = true;
+  document.getElementById('upload-status').textContent = '';
+
+  // Visualizer
+  audioCtx = new AudioContext();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 256;
+  const source = audioCtx.createMediaStreamSource(stream);
+  source.connect(analyser);
+  drawVisualizer();
+
+  // MediaRecorder
+  mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm; codecs=opus' });
+  mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+  mediaRecorder.onstop = onRecordingStop;
+  mediaRecorder.start();
+
+  recordingStartTime = Date.now();
+  recElapsedBase = 0;         // fresh take
+  recordingDuration = 0;
+  const timerEl = document.getElementById('rec-timer');
+  timerEl.className = 'recording';
+  timerInterval = setInterval(() => {
+    const elapsed = recElapsedBase + (Date.now() - recordingStartTime) / 1000;
+    timerEl.textContent = formatDuration(elapsed);
+  }, 100);
+
+  setRecCtrls('recording');
+}
+
+// Pause freezes the mic + timer; Resume continues the same take. The elapsed
+// time already recorded is banked in recElapsedBase so the timer stays correct.
+function togglePause() {
+  if (!mediaRecorder) return;
+  const timerEl = document.getElementById('rec-timer');
+  if (mediaRecorder.state === 'recording') {
+    mediaRecorder.pause();
+    recElapsedBase += (Date.now() - recordingStartTime) / 1000;
+    clearInterval(timerInterval);
+    cancelAnimationFrame(animFrameId);
+    timerEl.className = '';
+    setRecCtrls('paused');
+  } else if (mediaRecorder.state === 'paused') {
+    mediaRecorder.resume();
+    recordingStartTime = Date.now();
+    timerEl.className = 'recording';
+    timerInterval = setInterval(() => {
+      const elapsed = recElapsedBase + (Date.now() - recordingStartTime) / 1000;
+      timerEl.textContent = formatDuration(elapsed);
+    }, 100);
+    drawVisualizer();
+    setRecCtrls('recording');
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    // If we stopped mid-run, add the un-banked slice; paused already banked it
+    const running = mediaRecorder.state === 'recording'
+      ? (Date.now() - recordingStartTime) / 1000 : 0;
+    recordingDuration = recElapsedBase + running;
+    mediaRecorder.stop();
+  }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  clearInterval(timerInterval);
+  cancelAnimationFrame(animFrameId);
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  document.getElementById('rec-timer').className = '';
+  setRecCtrls('idle');
+}
+
+// Upload an existing audio file as the take. Server ffmpeg handles any
+// container, so we send the file as-is. Duration comes from the file's own
+// metadata; if the browser can't decode it, fall back to 0 (server computes).
+function onUploadFile(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';   // let the same file be re-picked later
+  if (!file) return;
+
+  recordedBlob = file;
+  const url = URL.createObjectURL(file);
+  const playback = document.getElementById('playback');
+  playback.src = url;
+
+  recordingDuration = 0;
+  const probe = new Audio();
+  probe.preload = 'metadata';
+  probe.onloadedmetadata = () => {
+    if (isFinite(probe.duration) && probe.duration > 0) {
+      recordingDuration = probe.duration;
+      document.getElementById('rec-timer').textContent = formatDuration(recordingDuration);
+    }
+  };
+  probe.src = url;
+
+  document.getElementById('playback-section').style.display = 'block';
+  document.getElementById('send-btn').disabled = false;
+  document.getElementById('upload-status').textContent = '';
+  document.getElementById('rec-timer').className = '';
+  setRecCtrls('idle');
+}
+
+function onRecordingStop() {
+  // Fires after the recorder was cancelled/collapsed → throw the take away
+  if (!recorderOpen) { audioChunks = []; recordedBlob = null; return; }
+  recordedBlob = new Blob(audioChunks, { type: 'audio/webm' });
+  const url = URL.createObjectURL(recordedBlob);
+  const playback = document.getElementById('playback');
+  playback.src = url;
+  document.getElementById('playback-section').style.display = 'block';
+  document.getElementById('send-btn').disabled = false;
+  document.getElementById('rec-timer').textContent = formatDuration(recordingDuration);
+}
+
+function formatDuration(secs) {
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  const ms = Math.floor((secs % 1) * 10);
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${ms}`;
+}
+
+// ─── Visualizer ──────────────────────────────────────────────────────────────
+function drawVisualizer() {
+  const canvas = document.getElementById('visualizer');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+
+  const bufferLength = analyser.frequencyBinCount;
+  const dataArray = new Uint8Array(bufferLength);
+
+  function draw() {
+    animFrameId = requestAnimationFrame(draw);
+    analyser.getByteFrequencyData(dataArray);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const barWidth = (canvas.width / bufferLength) * 2;
+    let x = 0;
+    for (let i = 0; i < bufferLength; i++) {
+      const barHeight = (dataArray[i] / 255) * canvas.height;
+      const alpha = 0.5 + (dataArray[i] / 255) * 0.5;
+      ctx.fillStyle = `rgba(244, 201, 122, ${alpha})`;
+      ctx.fillRect(x, canvas.height - barHeight, barWidth - 1, barHeight);
+      x += barWidth;
+    }
+  }
+  draw();
+}
+
+// ─── Send recording ───────────────────────────────────────────────────────────
+document.getElementById('send-btn').addEventListener('click', sendRecording);
+
+async function sendRecording() {
+  const label = getSelectedLabel();
+  if (!label) {
+    alert('Please enter a tale title.');
+    document.getElementById('label-input').focus();
+    return;
+  }
+  if (!recordedBlob) {
+    alert('Please record a tale first.');
+    return;
+  }
+
+  const statusEl = document.getElementById('upload-status');
+  const sendBtn  = document.getElementById('send-btn');
+  sendBtn.disabled = true;
+  statusEl.className = '';
+  statusEl.innerHTML = '<span class="spinner"></span> Converting and sending…';
+
+  try {
+    const token = await getIdToken();
+    const formData = new FormData();
+    // Uploaded files carry their own name (correct extension for server ffmpeg);
+    // a live recording is a nameless Blob, so default it to recording.webm
+    formData.append('file', recordedBlob, recordedBlob.name || 'recording.webm');
+    formData.append('deviceId', deviceId);
+    formData.append('label', label);
+    formData.append('durationSeconds', String(Math.round(recordingDuration)));
+
+    const res = await fetch(UPLOAD_URL, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token },
+      body: formData
+    });
+
+    if (!res.ok) throw new Error(await res.text());
+
+    // Saved — collapse the recorder back to its button and refresh the list
+    closeRecorder();
+    messagesShown = 8;
+    allTracks = [];
+    await loadTracks();
+    showPane('device');
+
+  } catch (err) {
+    statusEl.className = 'error';
+    statusEl.textContent = 'Error: ' + err.message;
+    sendBtn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "exmachina-common-ota-util",
+  "version": "1.5.0",
+  "description": "Project-agnostic OTA firmware update from a URL. Caller decides whether/where; library applies and reboots.",
+  "keywords": "esp32, ota, update, httpupdate",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+}

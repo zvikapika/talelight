@@ -1,0 +1,9 @@
+{
+  "name": "exmachina-common-util",
+  "version": "1.3.0",
+  "description": "Project-agnostic ESP32 helpers: timing, restart, HTTPS GET, base64url, SHA-256 MAC hashing, device id, temporary brownout-detector disable (disableBrownoutTemporarily) for inrush-current boot loops on peripheral rail power-up.",
+  "keywords": "esp32, utils, http, hash",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+}

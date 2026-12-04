@@ -1,0 +1,9 @@
+{
+  "name": "exmachina-common-debug-util",
+  "version": "1.0.0",
+  "description": "Project-agnostic serial command console. Register a DebugCommand table, call debugConsolePoll() each loop.",
+  "keywords": "esp32, serial, console, debug",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+}

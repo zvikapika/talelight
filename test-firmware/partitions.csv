@@ -1,0 +1,13 @@
+# soundapp test firmware partition table = TalkieClockie's (4 MB flash).
+# nvs / otadata sit at the same offsets as in TaleLight and TalkieClockie, so a USB
+# upload of the test firmware keeps Wi-Fi credentials and device keys (NVS).
+# The SPIFFS partition is the one TalkieClockie keeps its word recordings in;
+# the flash-FS test writes + deletes one temporary file there, and formats
+# the partition only if it is completely erased (a fresh board).
+# Name,    Type,  SubType,   Offset,    Size,
+nvs,       data,  nvs,       0x9000,    0x5000,
+otadata,   data,  ota,       0xe000,    0x2000,
+app0,      app,   ota_0,     0x10000,   0x1A0000,
+app1,      app,   ota_1,     0x1B0000,  0x1A0000,
+spiffs,    data,  spiffs,    0x350000,  0x90000,
+coredump,  data,  coredump,  0x3E0000,  0x20000,

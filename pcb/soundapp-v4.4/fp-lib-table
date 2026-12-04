@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "soundapp")(type "KiCad")(uri "${KIPRJMOD}/soundapp.pretty")(options "")(descr "soundapp project footprints (no-paste 0805 for the hand-fit JP1)"))
+)

@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaleLight Admin</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><filter id='o' x='-20%25' y='-20%25' width='140%25' height='140%25'><feMorphology in='SourceAlpha' operator='dilate' radius='2.5' result='d'/><feFlood flood-color='%239a6f12'/><feComposite in2='d' operator='in' result='l'/><feMerge><feMergeNode in='l'/><feMergeNode in='SourceGraphic'/></feMerge></filter></defs><rect x='3' y='3' width='94' height='94' rx='13' fill='%235c9795' stroke='%23346575' stroke-width='6'/><text x='50' y='52' font-size='60' text-anchor='middle' dominant-baseline='central' filter='url(%23o)'>🌙</text></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+  <script src="/__/firebase/12.11.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/12.11.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/init.js"></script>
+  <script src="/tale-download.js?v=2"></script>
+  <script src="/touch_sensitivity_ui.js?v=2"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: linear-gradient(160deg, #0f1b2d 0%, #1a2a4a 50%, #0d1f35 100%);
+      min-height: 100vh; color: #e8e0d0;
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px;
+      background: rgba(255,255,255,0.04);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .logo { font-size: 1.3rem; font-weight: 600; color: #f4c97a; }
+    #user-bar { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: #b0c4de; }
+    button {
+      font-family: 'Poppins', sans-serif; cursor: pointer; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2); background: transparent;
+      color: #b0c4de; padding: 6px 14px; font-size: 0.82rem;
+    }
+    button:hover { background: rgba(255,255,255,0.08); }
+    button.primary { background: #f4c97a; color: #1a2a4a; border: none; font-weight: 600; }
+    button.danger  { border-color: rgba(224,112,112,0.5); color: #e07070; }
+    button.danger:hover { background: rgba(224,112,112,0.1); }
+    button:disabled { opacity: 0.4; cursor: default; }
+
+    main { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; }
+    .card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px; padding: 20px; margin-bottom: 24px;
+    }
+    .card h2 { color: #f4c97a; font-size: 1.05rem; margin-bottom: 14px; }
+
+    #login-box { text-align: center; padding: 60px 20px; }
+    #login-box button { margin-top: 18px; }
+
+    .dev {
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 10px;
+    }
+    .dev-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; cursor: pointer; }
+    .dev-name { font-weight: 500; }
+    .dev-meta { font-size: 0.75rem; color: #8da8c8; }
+    .dev-actions { display: flex; gap: 8px; flex-shrink: 0; }
+    .trk {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,0.05);
+      font-size: 0.82rem;
+    }
+    .trk.deleted { opacity: 0.45; }
+    .trk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .trk-meta { font-size: 0.7rem; color: #8da8c8; white-space: nowrap; }
+    .trk button { padding: 2px 8px; font-size: 0.72rem; }
+    /* Manage panel (config / send / members) atop the message list */
+    .manage {
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px; padding: 8px 10px; margin-bottom: 10px;
+    }
+    .mrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 5px 0; font-size: 0.8rem; }
+    .mrow b { min-width: 58px; color: #b0c4de; }
+    @media (min-width: 561px) { .mrow > b:first-child { min-width: 128px; } }
+    .mrow label { color: #8da8c8; }
+    .manage input { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; border-radius: 6px; padding: 5px 8px; font-size: 0.8rem; }
+    .manage input[type=number] { width: 52px; padding: 4px; }
+    .manage button, .member button { padding: 3px 9px; font-size: 0.74rem; }
+    .m-members { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .member { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 8px;
+      background: rgba(255,255,255,0.05); border-radius: 6px; }
+    /* Sliders (t_c5d07b90). Fully custom-drawn so every engine puts the thumb
+       flush with the track's left end at min and its right end at max:
+       no padding/border/background on the input (the generic .manage input
+       rule above used to give it 8px padding + a box, and a native thumb on a
+       4px-high input left a fill stub at min / a gap at max). The fill is
+       drawn to the thumb's centre: --p = (value-min)/(max-min), set by
+       setRangeFill(); centre = T/2 + p*(width - T) because WebKit/Blink move
+       the thumb inside the track. Firefox draws its own ::-moz-range-progress.
+       Min is always at the left, max at the right; captions name both ends. */
+    .manage input.rng {
+      -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 22px;
+      margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer;
+      --t: 16px; --p: 0; --on: #f4c97a; --off: rgba(255,255,255,0.16);
+    }
+    .manage input.rng:focus { outline: none; }
+    .manage input.rng:focus-visible { outline: 2px solid rgba(244,201,122,0.6); outline-offset: 2px; border-radius: 6px; }
+    .manage input.rng::-webkit-slider-runnable-track {
+      height: 6px; border-radius: 3px;
+      background: linear-gradient(to right, var(--on) 0, var(--on) calc(var(--t) / 2 + var(--p) * (100% - var(--t))),
+                                            var(--off) calc(var(--t) / 2 + var(--p) * (100% - var(--t))), var(--off) 100%);
+    }
+    .manage input.rng::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: var(--t); height: var(--t);
+      margin-top: calc((6px - var(--t)) / 2); border-radius: 50%;
+      background: var(--on); border: 2px solid #16263f; box-shadow: 0 0 0 1px var(--on);
+    }
+    .manage input.rng::-moz-range-track { height: 6px; border-radius: 3px; background: var(--off); border: 0; }
+    .manage input.rng::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--on); }
+    .manage input.rng::-moz-range-thumb {
+      width: var(--t); height: var(--t); box-sizing: border-box; border-radius: 50%;
+      background: var(--on); border: 2px solid #16263f; box-shadow: 0 0 0 1px var(--on);
+    }
+    /* Slider row: fixed label column | track | right-aligned readout, end
+       captions under the track -> every track starts and ends at the same x.
+       Phone: label + readout on one line, the track full width below. */
+    .srow {
+      display: grid; grid-template-columns: 128px minmax(0, 1fr) 64px;
+      grid-template-areas: "lab rng val" ". ends .";
+      align-items: center; column-gap: 10px; row-gap: 0; margin: 6px 0; font-size: 0.8rem;
+    }
+    .srow > b { grid-area: lab; color: #b0c4de; }
+    .srow > input.rng { grid-area: rng; }
+    .srow > .slider-val { grid-area: val; text-align: right; min-width: 0; white-space: nowrap; }
+    .srow > .s-ends { grid-area: ends; display: flex; justify-content: space-between; gap: 8px;
+      font-size: 0.66rem; color: #7f93ad; line-height: 1.2; }
+    .srow > .s-sub { grid-column: 2 / 4; font-size: 0.68rem; color: #7f93ad; line-height: 1.3; }
+    @media (max-width: 560px) {
+      .srow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lab val" "rng rng" "ends ends"; margin: 8px 0; }
+      .srow > .s-sub { grid-column: 1 / 3; }
+    }
+    /* Tales / Settings: two independent panes per device, one open at a time */
+    .dev-actions button.on { background: rgba(244,201,122,0.14); border-color: rgba(244,201,122,0.55); color: #f4c97a; }
+    .dev-pane { margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; }
+    .dev-pane > .manage { margin-bottom: 0; }
+    /* Both panes are the same card with the same header (t_7f80094b) */
+    .pane-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px;
+      font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b0c4de; }
+    .pane-title .pane-sub { font-weight: 400; text-transform: none; letter-spacing: 0; color: #7f93ad; font-size: 0.72rem; }
+    .manage.tales-card .tracks-list .trk:last-child { border-bottom: 0; }
+    .trk.ghost { opacity: 0.8; }
+    .trk.ghost .trk-label { color: #f0b44c; font-style: italic; }
+    .trk .b-play { min-width: 64px; }
+    .trk .b-play.playing { background: rgba(244,201,122,0.14); border-color: rgba(244,201,122,0.55); color: #f4c97a; }
+    @media (max-width: 560px) {
+      .dev-head { flex-wrap: wrap; }
+      .dev-actions { width: 100%; }
+      .dev-actions .btn-tales, .dev-actions .btn-settings { flex: 1; }
+      .trk { flex-wrap: wrap; }
+      .trk-label { flex-basis: 100%; }
+    }
+    /* FW 3.7.34: touch settings (sensitivity + touch input) live only here */
+    .manage select { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; border-radius: 6px; padding: 4px 6px; font-size: 0.8rem; font-family: 'Poppins', sans-serif; }
+    .manage select option { background: #1a2a4a; }
+    /* No left indent: the touch sliders must line up with the others */
+    .m-touch { border-top: 1px solid rgba(244,201,122,0.25); border-bottom: 1px solid rgba(244,201,122,0.25);
+      padding: 4px 0; margin: 8px 0; }
+    .m-hint { font-size: 0.7rem; color: #7f93ad; line-height: 1.35; flex-basis: 100%; }
+    .m-hint ul { margin: 3px 0 0; padding-left: 18px; }
+    .m-hint li { margin: 2px 0; }
+    .m-warn { font-size: 0.72rem; color: #f0b44c; line-height: 1.35; flex-basis: 100%; }
+    .slider-val { min-width: 36px; text-align: right; color: #b0c4de; font-variant-numeric: tabular-nums; }
+    .modal-input { width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.2); color: #e8e0d0; border-radius: 6px;
+      padding: 8px 10px; font-size: 0.9rem; }
+    .modal-input:focus { outline: none; border-color: #f4c97a; }
+    .chip {
+      font-size: 0.65rem; padding: 1px 7px; border-radius: 10px; white-space: nowrap;
+      background: rgba(127,214,127,0.12); border: 1px solid rgba(127,214,127,0.35); color: #7fd67f;
+    }
+    .chip.del { background: rgba(224,112,112,0.12); border-color: rgba(224,112,112,0.4); color: #e07070; }
+    .chip.new { background: rgba(244,201,122,0.12); border-color: rgba(244,201,122,0.4); color: #f4c97a; }
+
+    .fw-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .fw-row input[type="text"] {
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; padding: 7px 12px; border-radius: 8px; font-size: 0.85rem;
+      font-family: 'Poppins', sans-serif; width: 120px;
+    }
+    .fw-row select {
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; padding: 7px 12px; border-radius: 8px; font-size: 0.85rem;
+      font-family: 'Poppins', sans-serif;
+    }
+    .fw-row input[type="file"] { color: #8da8c8; font-size: 0.8rem; }
+    .fw-drop {
+      border: 2px dashed rgba(255,255,255,0.18); border-radius: 10px;
+      padding: 20px; margin-bottom: 14px; text-align: center; cursor: pointer;
+      color: #8da8c8; font-size: 0.82rem;
+      transition: border-color 0.15s, background 0.15s, color 0.15s;
+    }
+    .fw-drop:hover { border-color: rgba(244,201,122,0.45); }
+    .fw-drop.over {
+      border-color: #f4c97a; background: rgba(244,201,122,0.08); color: #e8e0d0;
+    }
+    .fw-drop-name { margin-top: 7px; font-size: 0.75rem; color: #f4c97a; }
+    .fw-hw-label {
+      font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em;
+      color: #8da8c8; margin: -4px 0 12px; font-weight: 600;
+    }
+    .fw {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 0.85rem;
+    }
+    .fw label { font-size: 0.75rem; color: #8da8c8; display: flex; gap: 5px; align-items: center; }
+    .fw.active { background: rgba(244,201,122,0.06); }
+    .fw-active-cell { display: flex; align-items: center; gap: 6px; width: 118px; flex: none; }
+    .fw-active-cell input { accent-color: #f4c97a; cursor: pointer; }
+    .fw-active-cell label { cursor: pointer; }
+    .fw-ver { flex: none; width: 60px; }
+    .fw-spacer { flex: 1; }
+
+    /* Confirm dialog */
+    #modal-back {
+      position: fixed; inset: 0; background: rgba(5,10,20,0.65);
+      display: none; align-items: center; justify-content: center; z-index: 100;
+      padding: 20px;
+    }
+    #modal-back.show { display: flex; }
+    .modal {
+      background: #16263f; border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 14px; padding: 22px 24px; max-width: 400px; width: 100%;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+    }
+    .modal h3 { margin: 0 0 10px; font-size: 1rem; color: #f4c97a; }
+    .modal p { margin: 0 0 8px; font-size: 0.85rem; line-height: 1.5; color: #cfdcec; }
+    .modal .note {
+      font-size: 0.78rem; color: #8da8c8; background: rgba(255,255,255,0.05);
+      border-radius: 8px; padding: 8px 10px; margin-top: 10px;
+    }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+    #toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: #16263f; border: 1px solid rgba(255,255,255,0.2); border-radius: 10px;
+      padding: 10px 20px; font-size: 0.85rem; display: none; z-index: 50;
+    }
+    .spinner {
+      display: inline-block; width: 13px; height: 13px;
+      border: 2px solid rgba(255,255,255,0.2); border-top-color: #f4c97a;
+      border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Tabs (Devices / Firmware) -- mirrors StoryBox/TalkieClockie's
+       admin-tabs/admin-tab pattern exactly, dark-theme adapted. */
+    .admin-tabs {
+      display: flex; gap: 4px; margin-bottom: 20px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .admin-tab {
+      padding: 10px 20px; border: none; border-bottom: 2px solid transparent;
+      background: transparent; font-size: 0.9rem; font-weight: 500; cursor: pointer;
+      font-family: 'Poppins', sans-serif; color: #8da8c8;
+      transition: color 0.2s, border-color 0.2s;
+    }
+    .admin-tab:hover  { color: #f4c97a; }
+    .admin-tab.active { color: #f4c97a; border-bottom-color: #f4c97a; }
+
+    /* ── Device auth tab */
+    .badge {
+      display: inline-block; font-size: 0.7rem; font-weight: 500; line-height: 1.5;
+      padding: 0 8px; border-radius: 10px; white-space: nowrap; border: 1px solid;
+    }
+    .st-none       { color: #b0c4de; background: rgba(176,196,222,0.10); border-color: rgba(176,196,222,0.35); }
+    .st-registered { color: #f4c97a; background: rgba(244,201,122,0.12); border-color: rgba(244,201,122,0.40); }
+    .st-enforced   { color: #7fd67f; background: rgba(127,214,127,0.12); border-color: rgba(127,214,127,0.40); }
+    .auth-legend { display: grid; gap: 6px; font-size: 0.8rem; color: #b0c4de; margin-bottom: 16px; }
+    .auth-legend > div { display: flex; gap: 10px; align-items: baseline; }
+    .auth-legend .badge { min-width: 82px; text-align: center; flex: none; }
+    .auth-warn { color: #f4c97a; font-size: 0.78rem; margin-top: 2px; }
+    .auth-config { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 16px; }
+    .auth-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: #8da8c8; max-width: 300px; }
+    .auth-field select {
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e0d0; padding: 7px 12px; border-radius: 8px; font-size: 0.85rem;
+      font-family: 'Poppins', sans-serif; width: 210px;
+    }
+    .auth-field .hint { font-size: 0.7rem; color: #7f93ad; line-height: 1.35; }
+    .auth-config button { margin-top: 22px; }
+    .adev { border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+    .adev-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 10px; }
+    .adev-name { font-weight: 500; }
+    .adev-id { font-size: 0.7rem; color: #7f93ad; font-family: ui-monospace, Menlo, monospace; }
+    .chip.warn { background: rgba(224,112,112,0.12); border-color: rgba(224,112,112,0.4); color: #e07070; }
+    .adev-grid { display: grid; grid-template-columns: 130px 1fr; gap: 5px 14px; font-size: 0.8rem; margin: 0 0 12px; }
+    .adev-grid dt { color: #8da8c8; }
+    .adev-grid dd { color: #e8e0d0; min-width: 0; overflow-wrap: anywhere; }
+    .adev-grid .empty { color: #5f7290; }
+    .ts { white-space: nowrap; }
+    .ts .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5f7290; margin-right: 6px; vertical-align: 1px; }
+    .ts .dot.fresh { background: #7fd67f; box-shadow: 0 0 5px rgba(127,214,127,0.7); }
+    .ago, .sub { color: #7f93ad; font-size: 0.74rem; }
+    .ago { margin-left: 4px; }
+    .adev-grid .sub, .cnt { white-space: nowrap; }
+    .adev-grid .sub.by { white-space: normal; }
+    .cnt {
+      display: inline-block; font-size: 0.68rem; padding: 0 6px; border-radius: 8px; margin-left: 6px;
+      background: rgba(255,255,255,0.08); color: #b0c4de; font-variant-numeric: tabular-nums;
+    }
+    .mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.76rem; }
+    .ev-list { list-style: none; display: grid; gap: 3px; }
+    .auth-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    @media (max-width: 520px) {
+      .adev-grid { grid-template-columns: 88px 1fr; gap: 6px 10px; font-size: 0.76rem; }
+      .adev-grid dt { font-size: 0.72rem; }
+      .auth-legend .badge { min-width: 76px; }
+      .auth-field, .auth-field select { width: 100%; max-width: none; }
+      .auth-config button { margin-top: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🛠 TaleLight Admin</div>
+  <div id="user-bar" style="display:none">
+    <span id="user-email"></span>
+    <button id="signout-btn">Sign out</button>
+  </div>
+</header>
+
+<main>
+  <div id="login-box" class="card">
+    <h2>Admin sign in</h2>
+    <button id="signin-btn" class="primary">Sign in with Google</button>
+  </div>
+
+  <div id="denied-box" class="card" style="display:none"><h2>Access denied</h2>
+    <p style="font-size:0.85rem;color:#8da8c8">Your account is not in tale-light/config/admins.</p>
+  </div>
+
+  <div id="console" style="display:none">
+    <div id="admin-tabs" class="admin-tabs">
+      <button id="admin-tab-devices"  class="admin-tab active">Devices</button>
+      <button id="admin-tab-firmware" class="admin-tab">Firmware</button>
+      <button id="admin-tab-auth"     class="admin-tab">Device auth</button>
+    </div>
+
+    <div id="admin-devices-view">
+      <div class="card">
+        <h2>Devices</h2>
+        <div id="devices-loading"><span class="spinner"></span> Loading…</div>
+        <div id="devices"></div>
+      </div>
+    </div>
+
+    <div id="admin-auth-view" style="display:none">
+      <div class="card">
+        <h2>Device auth</h2>
+        <div class="auth-legend">
+          <div><span class="badge st-none">none</span><span>No key yet. Served, unless the light requires activation.</span></div>
+          <div><span class="badge st-registered">registered</span><span>Key bound. Unsigned requests are logged but still served.</span></div>
+          <div><span class="badge st-enforced">enforced</span><span>Only requests signed with the light's key are served; others get 401. Firmware checks always pass.</span></div>
+          <div class="auth-warn">⚠ Before rolling firmware back below 3.7.21, set lights to log-only or turn auth off.</div>
+        </div>
+        <div class="auth-config">
+          <label class="auth-field">Mode
+            <select id="auth-mode"><option value="on">On</option><option value="off">Off</option></select>
+            <span class="hint">Off = emergency: never refuse a request.</span>
+          </label>
+          <label class="auth-field">New devices
+            <select id="auth-default-new"><option value="open">Open</option><option value="activation-required">Activation required</option></select>
+            <span class="hint">Activation required = refused until the owner enters the code on the light's screen.</span>
+          </label>
+          <button id="auth-config-save" class="primary">Save</button>
+        </div>
+        <div id="auth-loading"><span class="spinner"></span> Loading…</div>
+        <div id="auth-devices"></div>
+      </div>
+    </div>
+
+    <div id="admin-firmware-view" style="display:none">
+      <div class="card">
+        <h2>Firmware</h2>
+        <div class="fw-hw-label">Hardware: PCBV3</div>
+        <div id="fw-drop" class="fw-drop">
+          Drag firmware .bin here — or click to browse
+          <div id="fw-drop-name" class="fw-drop-name"></div>
+        </div>
+        <div class="fw-row">
+          <input type="text" id="fw-version" placeholder="x.y.z">
+          <!-- Hidden: the drop zone is the sole visible picker; clicking it
+               forwards here, and this input stays the single source of truth
+               for which file is armed -->
+          <input type="file" id="fw-file" accept=".bin" style="display:none">
+          <button id="fw-upload" class="primary">Upload</button>
+        </div>
+        <div id="fw-list"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="modal-back">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h3 id="modal-title"></h3>
+    <div id="modal-body"></div>
+    <div class="modal-btns">
+      <button id="modal-cancel">Cancel</button>
+      <button id="modal-ok" class="primary"></button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let currentUser = null;
+let expandedDevice = null;   // deviceId whose track list is open
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  const auth = firebase.auth();
+  document.getElementById('signin-btn').addEventListener('click', () => {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });  // always show Google's account chooser
+    auth.signInWithPopup(provider).catch(e => toast(e.message));
+  });
+  document.getElementById('signout-btn').addEventListener('click', () => auth.signOut());
+  auth.onAuthStateChanged(async user => {
+    currentUser = user;
+    document.getElementById('login-box').style.display = user ? 'none' : 'block';
+    document.getElementById('user-bar').style.display = user ? 'flex' : 'none';
+    document.getElementById('console').style.display = 'none';
+    document.getElementById('denied-box').style.display = 'none';
+    if (!user) return;
+    document.getElementById('user-email').textContent = user.email;
+    try {
+      const { isAdmin } = await api('GET', '/api/talelight/adminCheck');
+      if (!isAdmin) { document.getElementById('denied-box').style.display = 'block'; return; }
+      document.getElementById('console').style.display = 'block';
+      showAdminTab('devices');
+      loadDevices();
+      loadFirmware();
+    } catch (e) { toast(e.message); }
+  });
+
+// Tabs: Devices / Firmware -- mirrors StoryBox/TalkieClockie's tab pattern
+// exactly. Both views load eagerly on sign-in (loadDevices()/loadFirmware()
+// above), so switching tabs is purely a visibility toggle, no re-fetch.
+function showAdminTab(tab) {
+  document.getElementById('admin-tab-devices').classList.toggle('active', tab === 'devices');
+  document.getElementById('admin-tab-firmware').classList.toggle('active', tab === 'firmware');
+  document.getElementById('admin-tab-auth').classList.toggle('active', tab === 'auth');
+  document.getElementById('admin-devices-view').style.display  = tab === 'devices'  ? 'block' : 'none';
+  document.getElementById('admin-firmware-view').style.display = tab === 'firmware' ? 'block' : 'none';
+  document.getElementById('admin-auth-view').style.display     = tab === 'auth'     ? 'block' : 'none';
+  if (tab === 'auth') loadDeviceAuth();
+}
+document.getElementById('admin-tab-devices').addEventListener('click',  () => showAdminTab('devices'));
+document.getElementById('admin-tab-firmware').addEventListener('click', () => showAdminTab('firmware'));
+document.getElementById('admin-tab-auth').addEventListener('click',     () => showAdminTab('auth'));
+document.getElementById('auth-config-save').addEventListener('click', async () => {
+  const mode = document.getElementById('auth-mode').value;
+  const defaultNew = document.getElementById('auth-default-new').value;
+  const MODE_LABEL = { on: 'On', off: 'Off' };
+  const NEW_LABEL = { open: 'Open', 'activation-required': 'Activation required' };
+  const ok = await confirmModal('Save settings?',
+    `Mode: <b>${esc(MODE_LABEL[mode] || mode)}</b> · New devices: <b>${esc(NEW_LABEL[defaultNew] || defaultNew)}</b>` +
+    (defaultNew === 'activation-required' ? '<br><span class="sub">Lights that already exist won’t need activation.</span>' : ''));
+  if (!ok) return;
+  try {
+    const r = await api('POST', '/api/talelight/adminDeviceAuth', { action: 'setConfig', mode, defaultNew });
+    toast(`Saved${r.backfilled ? ` (${r.backfilled} existing light(s) exempted)` : ''}`);
+    loadDeviceAuth();
+  } catch (e) { toast(e.message); }
+});
+});
+
+// ─── Device auth (per-device signing keys, t_a2299c48) ──────────────────────
+const deviceNames = {};   // deviceId -> name, filled by loadDevices()
+const EMPTY = '<span class="empty">—</span>';
+
+function fmtAgo(ms) {
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? '1 day ago' : `${d} days ago`;
+}
+
+// "29 Oct 22:41" (+ year when not this year), local time.
+function fmtAbs(ms) {
+  const d = new Date(ms);
+  const mon = d.toLocaleString('en-GB', { month: 'short' });
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const yr = d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : '';
+  return `${d.getDate()} ${mon}${yr} ${hm}`;
+}
+
+// Timestamp cell: recency dot (green < 1 h) + absolute + relative; ISO tooltip.
+function tsHtml(ms) {
+  if (!ms) return EMPTY;
+  const fresh = Date.now() - ms < 3600e3;
+  return `<span class="ts" title="${esc(new Date(ms).toISOString())}"><i class="dot${fresh ? ' fresh' : ''}"></i>` +
+         `${esc(fmtAbs(ms))}<span class="ago">${esc(fmtAgo(ms))}</span></span>`;
+}
+
+const cntHtml = (n) => n ? `<span class="cnt" title="${n} request(s)">${n}×</span>` : '';
+
+function eventLabel(t) {
+  const map = {
+    activated: 'Activated', 'admin:enforce': 'Enforced', 'admin:logonly': 'Set to log-only',
+    'admin:revoke': 'Key revoked', 'admin:requireActivation': 'Activation required',
+    'admin:noRequireActivation': 'Activation not required', 'admin:clearPending': 'Pending codes cleared',
+  };
+  return map[t] || String(t || '').replace(/^admin:/, '');
+}
+
+function confirmModal(title, html, danger = false) {
+  return confirmDialog({ title, bodyHtml: html, okLabel: 'OK', danger });
+}
+
+async function loadDeviceAuth() {
+  const loading = document.getElementById('auth-loading');
+  const list = document.getElementById('auth-devices');
+  loading.style.display = 'block';
+  try {
+    const [{ config, devices }] = await Promise.all([
+      api('GET', '/api/talelight/adminDeviceAuth'),
+      Object.keys(deviceNames).length ? null : api('GET', '/api/talelight/adminDevices')
+        .then(r => { for (const x of r.devices) deviceNames[x.deviceId] = x.name || ''; }).catch(() => {}),
+    ]);
+    document.getElementById('auth-mode').value = config.mode;
+    document.getElementById('auth-default-new').value = config.defaultNew;
+    devices.sort((a, b) => Math.max(...Object.values(b.seen).map(x => x.at || 0), 0) -
+                           Math.max(...Object.values(a.seen).map(x => x.at || 0), 0));
+    // "Last …" row: timestamp, then optional detail, fw and request count.
+    const seenRow = (s, detail = '') => s
+      ? `${tsHtml(s.at)}${detail ? ` <span class="sub">· ${detail}</span>` : ''}` +
+        `${s.fw ? ` <span class="sub">· fw ${esc(s.fw)}</span>` : ''}${cntHtml(s.n)}`
+      : EMPTY;
+    list.innerHTML = devices.length ? '' : '<p class="sub">No light has contacted the server since device auth was turned on.</p>';
+    for (const d of devices) {
+      const el = document.createElement('div');
+      el.className = 'adev';
+      const name = deviceNames[d.deviceId];
+      const devLabel = name || d.deviceId;
+      const s = d.seen || {};
+      const rej = s.rejected;
+      const inv = s.invalid || (d.lastInvalid ? { at: d.lastInvalid.at } : null);
+      const rows = [
+        ['Key', d.key
+          ? `<span class="mono" title="${esc(d.key.kid)}">${esc(String(d.key.kid).slice(0, 8))}…</span>` +
+            `${d.key.fw ? ` <span class="sub">· fw ${esc(d.key.fw)}</span>` : ''}` +
+            `${d.revokedCount ? ` <span class="cnt">${d.revokedCount} revoked</span>` : ''}`
+          : (d.revokedCount ? `${EMPTY} <span class="cnt">${d.revokedCount} revoked</span>` : EMPTY)],
+        ['Bound', d.key ? `${tsHtml(d.key.boundAt)}${d.key.boundByName ? ` <span class="sub">· by ${esc(d.key.boundByName)}</span>` : ''}` : EMPTY],
+        ['Last valid', seenRow(s.valid)],
+        ['Last unsigned', seenRow(s.unsigned)],
+        ['Last invalid', inv ? seenRow(inv, d.lastInvalid ? esc(d.lastInvalid.reason) : '') : EMPTY],
+        ['Last other key', seenRow(s.unbound)],
+        ['Last refused', rej ? `${tsHtml(rej.at)} <span class="sub">· 401 on ${esc(rej.ep)}${rej.verdict ? ` (${esc(rej.verdict)})` : ''}</span>` : EMPTY],
+        ['Events', d.events.length
+          ? `<ul class="ev-list">${d.events.map(e => `<li>${tsHtml(e.at)} <span>· ${esc(eventLabel(e.type))}</span>` +
+              `${e.byName ? ` <span class="sub by">· ${esc(e.byName)}</span>` : ''}</li>`).join('')}</ul>`
+          : EMPTY],
+      ];
+      el.innerHTML = `
+        <div class="adev-head">
+          <span class="adev-name">${esc(devLabel)}</span>
+          ${name ? `<span class="adev-id" title="${esc(d.deviceId)}">${esc(d.deviceId.slice(0, 10))}…</span>` : ''}
+          <span class="badge st-${esc(d.state)}">${esc(d.state)}</span>
+          ${d.requireActivation ? '<span class="chip warn">requires activation</span>' : ''}
+          ${d.pending ? `<span class="chip new">${d.pending} pending code${d.pending > 1 ? 's' : ''}</span>` : ''}
+        </div>
+        <dl class="adev-grid">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+        <div class="auth-actions"></div>`;
+      const actions = [
+        ['enforce', 'Enforce', !!d.key && d.state !== 'enforced'],
+        ['logonly', 'Log-only', d.state === 'enforced'],
+        ['revoke', 'Revoke key', !!d.key],
+        [d.requireActivation ? 'noRequireActivation' : 'requireActivation',
+         d.requireActivation ? 'Don’t require activation' : 'Require activation', true],
+        ['clearPending', 'Clear pending codes', d.pending > 0],
+      ];
+      const box = el.querySelector('.auth-actions');
+      for (const [action, label, enabled] of actions) {
+        if (!enabled) continue;
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.addEventListener('click', async () => {
+          const warn = {
+            enforce: 'Only requests signed with this light’s key will be served. Firmware checks still work.',
+            logonly: 'Unsigned requests will be logged but served.',
+            revoke: 'The owner must activate the light again with the code on its screen.' +
+              (d.requireActivation || d.state === 'enforced' ? ' Until then it can’t sync (firmware checks still work).' : ''),
+            requireActivation: 'Without a key, this light will be refused until its owner activates it.',
+            noRequireActivation: 'Without a key, this light will be served again (unless enforced).',
+            clearPending: 'Codes waiting to be entered for this light will stop working.',
+          }[action] || '';
+          if (!await confirmModal(`${label}: ${devLabel}?`, esc(warn), action === 'revoke' || action === 'enforce')) return;
+          try {
+            await api('POST', '/api/talelight/adminDeviceAuth', { deviceId: d.deviceId, action });
+            toast(`${label}: done`);
+            loadDeviceAuth();
+          } catch (e) { toast(e.message); }
+        });
+        box.appendChild(b);
+      }
+      list.appendChild(el);
+    }
+  } catch (e) {
+    list.textContent = 'Could not load device auth: ' + e.message;
+  } finally {
+    loading.style.display = 'none';
+  }
+}
+
+async function api(method, url, body) {
+  const token = await currentUser.getIdToken();
+  const opts = { method, headers: { 'Authorization': 'Bearer ' + token } };
+  if (body !== undefined && !(body instanceof FormData)) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  } else if (body instanceof FormData) {
+    opts.body = body;
+  }
+  const res = await fetch(url, opts);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function toast(msg, ms = 3500) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Formats a seconds value as "Xm" / "Xm Ys" / "Ys" for the OLED/sleep
+// timeout sliders -- both are stored/transmitted in seconds (matching the
+// server's clampStep() unit), this is purely a display-label formatter.
+function fmtMinSec(totalSec) {
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  if (m === 0) return `${s}s`;
+  if (s === 0) return `${m}m`;
+  return `${m}m ${s}s`;
+}
+
+// Lock a track row and swap its delete button for a spinner while the op runs
+function setTrkBusy(row) {
+  row.querySelectorAll('button').forEach(b => b.disabled = true);
+  const del = row.querySelector('.b-del');
+  if (del) del.innerHTML = '<span class="spinner"></span>';
+  row.style.opacity = '0.7';
+}
+
+function fmtDate(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getFullYear()).slice(2)} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+
+// ─── Devices ─────────────────────────────────────────────────────────────────
+async function loadDevices() {
+  const box = document.getElementById('devices');
+  const loading = document.getElementById('devices-loading');
+  loading.style.display = 'block';
+  box.innerHTML = '';
+  try {
+    const { devices } = await api('GET', '/api/talelight/adminDevices');
+    for (const d of devices) deviceNames[d.deviceId] = d.name || '';
+    loading.style.display = 'none';
+    if (!devices.length) { box.innerHTML = '<div class="dev-meta">No devices.</div>'; return; }
+    devices.forEach(d => box.appendChild(buildDevice(d)));
+  } catch (e) {
+    loading.style.display = 'none';
+    toast('Devices: ' + e.message);
+  }
+}
+
+function buildDevice(d) {
+  const el = document.createElement('div');
+  el.className = 'dev';
+  el.innerHTML = `
+    <div class="dev-head">
+      <div style="min-width:0">
+        <div class="dev-name">🌙 ${esc(d.name || '(unregistered)')} <span class="dev-meta">${esc(d.deviceId.slice(0,10))}…</span></div>
+        <div class="dev-meta">
+          owner: ${esc(d.owner?.name || '—')} · members: ${d.memberCount} ·
+          tales: ${d.trackCount}${d.deletedCount ? ` (+${d.deletedCount} deleted)` : ''}${d.ghostCount ? ` · ⚠ ${d.ghostCount} without metadata` : ''}
+        </div>
+        <div class="dev-meta">
+          bri ${d.brightnessPct ?? '—'}% / vol ${d.volumePct ?? '—'}% ·
+          fw: ${esc(d.fwVersion || '—')} ·
+          seen: ${fmtDate(d.lastSeenAt)} · last msg: ${fmtDate(d.lastSentAt)}
+        </div>
+      </div>
+      <div class="dev-actions">
+        <button class="btn-tales" aria-expanded="false">Tales</button>
+        <button class="btn-settings" aria-expanded="false">Settings</button>
+        <button class="btn-del-dev danger">Delete</button>
+      </div>
+    </div>
+    <div class="dev-pane pane-tales" style="display:none"></div>
+    <div class="dev-pane pane-settings" style="display:none"></div>`;
+
+  el.querySelector('.btn-tales').addEventListener('click', () => togglePane(el, d, 'tales'));
+  el.querySelector('.btn-settings').addEventListener('click', () => togglePane(el, d, 'settings'));
+  el.querySelector('.btn-del-dev').addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Hard-delete this device?',
+      bodyHtml: `<b>${esc(d.name || d.deviceId)}</b><br><span class="dev-meta">All messages, ` +
+                `audio files and ownership records are removed permanently. This cannot be undone.<br>` +
+                `On its next sync the light erases its tales and settings and starts over as a new ` +
+                `device (QR + activation code).</span>`,
+      okLabel: 'Delete forever', danger: true,
+    });
+    if (!ok) return;
+    const btn = el.querySelector('.btn-del-dev');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+    try {
+      const out = await api('POST', '/api/talelight/adminDeleteDevice', { deviceId: d.deviceId });
+      // FW 3.7.42: the tombstone lists the light's keys; with none (it never
+      // signed a request) it can't be told to reset itself.
+      toast(out.tombstone && out.tombstone.kidCount === 0
+        ? 'Device deleted. This light never sent a signed request, so it cannot be told to reset itself.'
+        : 'Device deleted. The light will reset itself to a new device on its next sync', 9000);
+      loadDevices();
+    } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Delete'; }
+  });
+  return el;
+}
+
+// Tales / Settings: two separate panes per device, at most one visible at a
+// time (clicking the open one closes it; clicking the other switches). Each
+// pane is rendered once, on first open, and afterwards only hidden/shown, so
+// unsaved edits (sliders, name, touch input) and the loaded tale list survive
+// switching back and forth.
+function togglePane(devEl, d, which) {
+  const panes = { tales: devEl.querySelector('.pane-tales'), settings: devEl.querySelector('.pane-settings') };
+  const btns = { tales: devEl.querySelector('.btn-tales'), settings: devEl.querySelector('.btn-settings') };
+  const opening = panes[which].style.display === 'none';
+  for (const k of Object.keys(panes)) {
+    const show = opening && k === which;
+    panes[k].style.display = show ? 'block' : 'none';
+    btns[k].classList.toggle('on', show);
+    btns[k].setAttribute('aria-expanded', String(show));
+  }
+  expandedDevice = opening ? d.deviceId : null;
+  if (!opening || panes[which].dataset.rendered) return;
+  panes[which].dataset.rendered = '1';
+  if (which === 'tales') {
+    panes.tales.innerHTML = '<div class="manage tales-card"><div class="pane-title">Tales <span class="pane-sub"></span></div>' +
+                            '<div class="tracks-list"><span class="spinner"></span></div></div>';
+    renderTracks(panes.tales.querySelector('.tracks-list'), d.deviceId);
+  } else {
+    renderManage(panes.settings, d);
+  }
+}
+
+// Slider fill = fraction of the range left of the thumb (see the .rng CSS).
+function setRangeFill(el) {
+  const min = Number(el.min), max = Number(el.max);
+  const p = max > min ? (Number(el.value) - min) / (max - min) : 0;
+  el.style.setProperty('--p', String(Math.max(0, Math.min(1, p))));
+}
+
+// The Settings pane: device name / brightness / volume / timeouts / touch
+// input + sensitivity / members. Everything here runs against the same
+// user endpoints the primary uses (admin passes requirePrimaryOrAdmin).
+// Every slider: minimum at the far left, maximum at the far right.
+function renderManage(pane, d) {
+  const deviceId = d.deviceId;
+  const bri = d.brightnessPct ?? 40, vol = d.volumePct ?? 50;
+  // oledTimeoutSec: 30..1800 (30s..30min), 30s steps. sleepTimeoutSec:
+  // 600..3600 (10min..60min), 60s steps. Sliders below operate directly
+  // in seconds (matching the server's stored unit) so no min<->sec
+  // conversion round-trip can drift the value off-step.
+  const oledSec = d.oledTimeoutSec ?? 30;
+  const sleepSec = d.sleepTimeoutSec ?? 3600;
+  // FW 3.7.25: d.touchPressDropPct = stored physical value (% drop below the
+  // light's untouched baseline; null = the light's default, which is 4.0 %
+  // from FW 3.7.27 and 10 % before -- picked from d.fwVersion). Positions
+  // come from touch_sensitivity_ui.js; the slider shows the nearest step.
+  const tsPct = TouchSensUI.storedPct(d);
+  const tsOpts = { showPct: true, defaultPct: TouchSensUI.defaultPct(d.fwVersion) };
+  const tsens = TouchSensUI.pctToPosition(tsPct, tsOpts);
+  const tsStored = tsPct === null ? `stored: default (${tsOpts.defaultPct.toFixed(1)} % on ${d.fwVersion || 'unknown fw'})` : `stored: ${tsPct.toFixed(1)} %`;
+  // FW 3.7.34: the touch input (adminDevices fills in the default). The
+  // sensitivity applies to the native pad only. Firmware older than 3.7.34
+  // ignores the touch input keys.
+  // 3.7.39 (Zvika 2026-11-30): only two choices; the digital module is fixed
+  // ACTIVE HIGH (TTP223 as-is) with a 30 ms debounce (no level / debounce settings any more),
+  // and it is the default for a light with no stored value.
+  const tin = { touchInput: d.touchInput || 'digital' };
+  const tinStoredLabel = d.touchInputStored ? 'stored' : 'not set: default (digital module)';
+  // FW 3.7.40: screen rotation 0 | 180 (adminDevices fills in the default 0).
+  const rot = d.screenRotation === 180 ? 180 : 0;
+  const rotByLabel = d.screenRotationBy === 'device' ? 'set on the light (track menu)'
+                   : d.screenRotationBy === 'admin' ? 'stored' : 'not set: default (normal)';
+  // FW 3.7.55: amplifier gain 20 | 13 dB (adminDevices fills in the default 20).
+  const amp = d.ampGainDb === 13 ? 13 : 20;
+  const ampStoredLabel = d.ampGainStored ? 'stored' : 'not set: default (20 dB)';
+  const sel = (v, opts) => opts.map(([val, label]) =>
+    `<option value="${val}"${val === v ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  pane.innerHTML = `
+    <div class="manage">
+      <div class="pane-title">Settings</div>
+      <div class="mrow">
+        <b>Device Name</b>
+        <input class="m-name" value="${esc(d.name || '')}" placeholder="Name" style="flex:1;min-width:0">
+        <button class="m-save">Save</button>
+      </div>
+      <div class="srow">
+        <b>Brightness</b>
+        <input class="m-bri rng" type="range" min="0" max="100" step="1" value="${bri}" aria-label="Brightness">
+        <span class="m-bri-v slider-val"></span>
+        <span class="s-ends"><span>Dim</span><span>Bright</span></span>
+      </div>
+      <div class="srow">
+        <b>Volume</b>
+        <input class="m-vol rng" type="range" min="0" max="100" step="1" value="${vol}" aria-label="Volume">
+        <span class="m-vol-v slider-val"></span>
+        <span class="s-ends"><span>Quiet</span><span>Loud</span></span>
+      </div>
+      <div class="srow">
+        <b>Screen off after</b>
+        <input class="m-oled rng" type="range" min="30" max="1800" step="30" value="${oledSec}" aria-label="Screen off after">
+        <span class="m-oled-v slider-val"></span>
+        <span class="s-ends"><span>Sooner · 30s</span><span>Later · 30m</span></span>
+      </div>
+      <div class="srow">
+        <b>Lights off after</b>
+        <input class="m-sleep rng" type="range" min="600" max="3600" step="60" value="${sleepSec}" aria-label="Lights off after">
+        <span class="m-sleep-v slider-val"></span>
+        <span class="s-ends"><span>Sooner · 10m</span><span>Later · 60m</span></span>
+      </div>
+      <div class="mrow">
+        <b>Screen rotation</b>
+        <select class="m-rot">${sel(String(rot), [['0', 'Normal'], ['180', '180° (upside down)']])}</select>
+        <span class="m-hint m-rot-stored">${esc(rotByLabel)}</span>
+      </div>
+      <div class="mrow"><span class="m-hint">For OLED modules mounted upside down. Reaches the light at its next sync
+        (the hourly background sync, or a power cycle) and applies at once, no restart; needs firmware 3.7.40+. A light
+        that has not been activated yet gets it only after its first sync once activated. On the light itself: hold the
+        knob while a tale is selected -&gt; <i>Rotate screen 180</i> (that change is sent here with the light's next sync; the last
+        change wins).</span></div>
+      <div class="mrow">
+        <b>Amplifier gain</b>
+        <select class="m-amp">${sel(String(amp), [['20', '20 dB (boards up to v4.3)'], ['13', '13 dB (v4.4+)']])}</select>
+        <span class="m-hint m-amp-stored">${esc(ampStoredLabel)}</span>
+      </div>
+      <div class="mrow"><span class="m-hint">Set 13 dB for AudioApp 4.4 boards. The light then raises its digital volume by
+        7.3 dB, so it plays as loud as an older board at every volume step. Reaches the light at its next sync (the hourly
+        background sync, or a power cycle) and applies at once, no restart; needs firmware 3.7.55+. A light that has not
+        been activated yet gets it only after its first sync once activated.</span></div>
+      <div class="m-touch">
+      <div class="mrow">
+        <b>Touch input</b>
+        <select class="m-tin">${sel(tin.touchInput, [['capacitive', 'Native touch (GPIO15)'],
+                                                     ['digital', 'Digital touch module (GPIO34, active high)']])}</select>
+        <span class="m-hint m-tin-stored">${esc(tinStoredLabel)}</span>
+      </div>
+      <div class="srow m-cap-only">
+        <b>Touch sensitivity</b>
+        <input class="m-tsens rng" type="range" min="1" max="${TouchSensUI.positions()}" step="1" value="${tsens}" aria-label="Touch sensitivity">
+        <span class="m-tsens-v slider-val" title="press drop this step stores (smaller drop = more sensitive)"></span>
+        <span class="s-ends"><span>Less sensitive</span><span>More sensitive</span></span>
+        <span class="s-sub"><span class="m-tsens-p"></span> · <span class="m-tsens-s" title="touchPressDropPct (awake taps only)">${tsStored}</span></span>
+      </div>
+      <div class="mrow m-dig-only m-tin-help">
+        <div class="m-hint"><b>Wiring</b> (TTP223 touch module <b>as-is</b>, pads A and B <b>open</b>: active HIGH = OUT ~3.3&nbsp;V while touched, ~0&nbsp;V untouched)
+          <ul>
+            <li>Module <b>OUT (I/O) &rarr; GPIO34</b> (J10 pin 3), <b>GND &rarr; GND</b>, <b>VCC &rarr; always-on 3.3&nbsp;V</b>
+              (J22 on PCB v4.1/v4.2; the D32 3V pin on v3) -- not VCC_SW, so a touch can wake the light from sleep.</li>
+            <li><b>No pull-up</b> on GPIO34: v4.2 leave SW34 <b>open</b> (or SW34 <b>DN</b>); v3 boards <b>remove R9</b>
+              (with R9 the module's idle LOW drains 0.33&nbsp;mA all the time, and without a module the input reads "touched").</li>
+            <li>Debounce is fixed at 30&nbsp;ms in the firmware.</li>
+          </ul>
+          If the input reads pressed when the light goes to sleep, GPIO34 wake is not armed for that sleep (the knob still wakes it).</div>
+      </div>
+      <div class="mrow"><span class="m-hint">Touch settings reach the light at its next sync (the hourly background
+        sync, or a power cycle); the touch input needs firmware 3.7.34+. A light that has not been activated yet gets no
+        settings: from firmware 3.7.39 it starts on the digital module.</span></div>
+      </div>
+      <div class="mrow"><b>Members</b> <span class="m-members"><span class="spinner"></span></span></div>
+    </div>`;
+
+  // Live readouts + fills as the sliders move. Readouts show the slider's own
+  // (step-snapped) value, i.e. exactly what Save sends.
+  const briEl = pane.querySelector('.m-bri'), volEl = pane.querySelector('.m-vol');
+  const oledEl = pane.querySelector('.m-oled'), sleepEl = pane.querySelector('.m-sleep');
+  const tsensEl = pane.querySelector('.m-tsens');
+  const readouts = [
+    [briEl, '.m-bri-v', v => v + '%'],
+    [volEl, '.m-vol-v', v => v + '%'],
+    [oledEl, '.m-oled-v', v => fmtMinSec(v)],
+    [sleepEl, '.m-sleep-v', v => fmtMinSec(v)],
+    // Step 1 (left) = least sensitive .. N (right) = most sensitive; the
+    // stored physical value (press drop %, smaller = more sensitive) below.
+    [tsensEl, '.m-tsens-v', v => {
+      const pct = TouchSensUI.positionToPct(v);
+      pane.querySelector('.m-tsens-p').textContent =
+        `press drop ${pct.toFixed(1)} %${pct === tsOpts.defaultPct ? ' (default)' : ''}`;
+      return `${v}/${TouchSensUI.positions()}`;
+    }],
+  ];
+  for (const [el, q, fmt] of readouts) {
+    const upd = () => { pane.querySelector(q).textContent = fmt(Number(el.value)); setRangeFill(el); };
+    el.addEventListener('input', upd);
+    upd();
+  }
+  let tsensLoaded = tsens;
+  const tinEl = pane.querySelector('.m-tin');
+  let tinLoaded = { ...tin };
+  const showTin = () => {
+    const dig = tinEl.value === 'digital';
+    pane.querySelector('.m-cap-only').style.display = dig ? 'none' : '';
+    pane.querySelectorAll('.m-dig-only').forEach(el => { el.style.display = dig ? '' : 'none'; });
+  };
+  tinEl.addEventListener('change', showTin);
+  showTin();
+  const rotEl = pane.querySelector('.m-rot');
+  let rotLoaded = rot;
+  const ampEl = pane.querySelector('.m-amp');
+  let ampLoaded = amp;
+
+  pane.querySelector('.m-save').addEventListener('click', async () => {
+    const name = pane.querySelector('.m-name').value.trim();
+    const brightnessPct = Number(briEl.value);
+    const volumePct = Number(volEl.value);
+    const oledTimeoutSec = Number(oledEl.value);
+    const sleepTimeoutSec = Number(sleepEl.value);
+    // Physical value only when the slider was moved (keeps default / off-step values).
+    const touchPressDropPct = TouchSensUI.changedPct(tsensLoaded, Number(tsensEl.value));
+    const body = { deviceId, name, brightnessPct, volumePct, oledTimeoutSec, sleepTimeoutSec };
+    if (touchPressDropPct !== undefined) body.touchPressDropPct = touchPressDropPct;
+    // FW 3.7.34: touch input -- only when it changed (3.7.39: the only touch-input field).
+    const tinNow = { touchInput: tinEl.value };
+    if (tinNow.touchInput !== tinLoaded.touchInput) body.touchInput = tinNow.touchInput;
+    // FW 3.7.40: screen rotation -- only when it changed.
+    const rotNow = Number(rotEl.value);
+    if (rotNow !== rotLoaded) body.screenRotation = rotNow;
+    // FW 3.7.55: amplifier gain -- only when it changed.
+    const ampNow = Number(ampEl.value);
+    if (ampNow !== ampLoaded) body.ampGainDb = ampNow;
+    const btn = pane.querySelector('.m-save');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+    try {
+      await api('POST', '/api/talelight/setDeviceConfig', body);
+      if (touchPressDropPct !== undefined) {
+        tsensLoaded = Number(tsensEl.value);
+        pane.querySelector('.m-tsens-s').textContent = `stored: ${touchPressDropPct.toFixed(1)} %`;
+      }
+      if (body.touchInput !== undefined) {
+        d.touchInputStored = true;
+        pane.querySelector('.m-tin-stored').textContent = 'stored';
+      }
+      tinLoaded = { ...tinNow };
+      Object.assign(d, tinNow);
+      if (body.screenRotation !== undefined) {
+        rotLoaded = rotNow;
+        d.screenRotation = rotNow; d.screenRotationBy = 'admin';
+        pane.querySelector('.m-rot-stored').textContent = 'stored';
+      }
+      if (body.ampGainDb !== undefined) {
+        ampLoaded = ampNow;
+        d.ampGainDb = ampNow; d.ampGainStored = true;
+        pane.querySelector('.m-amp-stored').textContent = 'stored';
+      }
+      toast('Saved');
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; btn.textContent = 'Save'; }
+  });
+
+  renderMembers(pane.querySelector('.m-members'), deviceId);
+}
+
+async function renderMembers(container, deviceId) {
+  try {
+    const { members } = await api('GET', `/api/talelight/adminMembers?deviceId=${encodeURIComponent(deviceId)}`);
+    if (!members.length) { container.textContent = 'none'; return; }
+    container.innerHTML = '';
+    members.forEach(m => {
+      const span = document.createElement('span');
+      span.className = 'member';
+      span.innerHTML = `${esc(m.name || m.uid.slice(0, 6))} <span class="dev-meta">${m.role}</span> ` +
+        (m.role !== 'primary' ? `<button class="mk-pri" title="Make primary">★</button>` : '') +
+        `<button class="rm-mem danger" title="Remove">✕</button>`;
+      span.querySelector('.mk-pri')?.addEventListener('click', async () => {
+        try { await api('POST', '/api/talelight/adminSetPrimary', { deviceId, uid: m.uid });
+          toast('Primary transferred'); renderMembers(container, deviceId); }
+        catch (e) { toast(e.message); }
+      });
+      span.querySelector('.rm-mem').addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Remove this member?',
+          bodyHtml: esc(m.name || m.uid) + (m.role === 'primary'
+            ? '<br><span class="dev-meta">This is the primary — ownership transfers to a ' +
+              'secondary (if any). If several exist, make one primary first.</span>' : ''),
+          okLabel: 'Remove', danger: true,
+        });
+        if (!ok) return;
+        try { await api('POST', '/api/talelight/adminRemoveMember', { deviceId, uid: m.uid });
+          toast('Member removed'); renderMembers(container, deviceId); }
+        catch (e) { toast(e.message); }   // 409 needSuccessor surfaces its message
+      });
+      container.appendChild(span);
+    });
+  } catch (e) { container.textContent = e.message; }
+}
+
+// t_f8420342: a signed download URL (admins may fetch any light's), then a
+// plain link download (see tale-download.js).
+async function downloadAudio(deviceId, t) {
+  const r = await taleDownloadTrack(() => currentUser.getIdToken(), deviceId, t.trackId, t.label);
+  if (!r.ok) { toast('Download failed: ' + r.reason, 9000); return; }
+}
+
+// ─── Tale preview: ONE at a time, Play <-> Stop (t_7f80094b) ────────────────
+// The button of the tale that is playing reads "⏹ Stop"; pressing it stops.
+// Pressing Play on another tale stops the first (its button reverts exactly
+// as if stopped by hand) and starts the second. Natural end / load error
+// revert it too. The state is keyed by device+track, so a list re-render
+// (after any action) draws the playing row as Stop again.
+let adminPreview = null;   // { key, audio }
+const previewKey = (deviceId, trackId) => deviceId + '/' + trackId;
+function setAdminPlayButtons(key, playing) {
+  document.querySelectorAll('.trk .b-play').forEach(btn => {
+    if (btn.dataset.key !== key) return;
+    btn.textContent = playing ? '⏹ Stop' : '▶ Play';
+    btn.title = playing ? 'Stop' : 'Play';
+    btn.classList.toggle('playing', playing);
+    btn.setAttribute('aria-pressed', String(playing));
+  });
+}
+function stopAdminPreview() {
+  if (!adminPreview) return;
+  const { key, player } = adminPreview;
+  adminPreview = null;
+  player.stop();   // drops the download too
+  setAdminPlayButtons(key, false);
+}
+function toggleAdminPreview(deviceId, t) {
+  const key = previewKey(deviceId, t.trackId);
+  const wasThis = adminPreview && adminPreview.key === key;
+  stopAdminPreview();               // playing another one always stops the first
+  if (wasThis) return;              // this button said Stop -- done
+  // t_f8420342: signed URL from the server (renewed if it expires while paused)
+  const player = taleAudioPlayer(() => currentUser.getIdToken(), deviceId, t.trackId);
+  const audio = player.audio;
+  const mine = () => adminPreview && adminPreview.player === player;   // ignore events of an old player
+  audio.addEventListener('ended', () => { if (mine()) stopAdminPreview(); });
+  audio.addEventListener('error', () => { if (mine()) { stopAdminPreview(); toast('Could not play this tale'); } });
+  adminPreview = { key, player };
+  setAdminPlayButtons(key, true);
+  player.start().catch(err => { if (mine()) { stopAdminPreview(); toast('Could not play: ' + (err.reason || err.message)); } });
+}
+
+// A track node without metadata is a GHOST, not a tale: the server flags it
+// (adminTracks ghost:true). Since t_f8420342 no client response carries the
+// storage reference (fileUrl); hasAudio === false without ghost = a deleted
+// tale whose MP3 was erased.
+const isGhostTrack = t => !!t.ghost;
+
+async function renderTracks(pane, deviceId) {
+  try {
+    const { tracks } = await api('GET', `/api/talelight/adminTracks?deviceId=${encodeURIComponent(deviceId)}`);
+    // Same order the user + device see: pinned → normal → hidden, then playOrder,
+    // then sentAt. Deleted messages sink below everything (admin-only zone),
+    // ghosts below those.
+    const zoneRank = t => isGhostTrack(t) ? 4 : (t.deleted ? 3 : (t.pinned ? 0 : (t.hidden ? 2 : 1)));
+    tracks.sort((a, b) => zoneRank(a) - zoneRank(b) ||
+      (a.playOrder || 0) - (b.playOrder || 0) || (a.sentAt || 0) - (b.sentAt || 0));
+    const sub = pane.closest('.tales-card') && pane.closest('.tales-card').querySelector('.pane-sub');
+    if (sub) {
+      const nDel = tracks.filter(t => t.deleted && !isGhostTrack(t)).length, nGhost = tracks.filter(isGhostTrack).length;
+      sub.textContent = `${tracks.length - nDel - nGhost} active` + (nDel ? ` · ${nDel} deleted` : '') +
+                        (nGhost ? ` · ${nGhost} without metadata` : '');
+    }
+    pane.innerHTML = tracks.length ? '' : '<div class="dev-meta">No tales.</div>';
+    const active = tracks.filter(t => !t.deleted && !isGhostTrack(t));
+
+    tracks.forEach(t => {
+      const row = document.createElement('div');
+      if (isGhostTrack(t)) {
+        row.className = 'trk ghost';
+        row.innerHTML = `
+          <span class="trk-label" title="${esc(t.trackId)}">Unknown tale (metadata missing)</span>
+          <span class="trk-meta">${esc(t.trackId)}</span>
+          <button class="b-purge danger" title="Remove this empty record for good">Purge</button>`;
+        row.querySelector('.b-purge').addEventListener('click', async () => {
+          const ok = await confirmDialog({
+            title: 'Purge this record?',
+            bodyHtml: 'This record has no title, sender, date or audio, so it cannot be played or restored.' +
+                      '<br><span class="dev-meta">' + esc(t.trackId) + ' is removed permanently.</span>',
+            okLabel: 'Purge', danger: true,
+          });
+          if (!ok) return;
+          setTrkBusy(row);
+          try {
+            await api('POST', '/api/talelight/adminPurgeTrack', { deviceId, trackId: t.trackId });
+            toast('Record purged');
+          } catch (e) { toast(e.message); }
+          await renderTracks(pane, deviceId);
+        });
+        pane.appendChild(row);
+        return;
+      }
+      row.className = 'trk' + (t.deleted ? ' deleted' : '');
+      const erased = !!t.deleted && t.hasAudio === false;   // t_f8420342: Delete erased the MP3
+      const idx = active.indexOf(t);
+      const key = previewKey(deviceId, t.trackId);
+      const playing = !!(adminPreview && adminPreview.key === key);
+      row.innerHTML = `
+        <span class="trk-label" title="${esc(t.label)}">${esc(t.label)}</span>
+        <span class="chip ${t.deleted ? 'del' : (t.wasPlayed ? '' : 'new')}">${t.deleted ? 'deleted' : (t.wasPlayed ? 'played' : 'new')}</span>
+        <span class="trk-meta">${esc(t.senderName || '')} · ${fmtDate(t.sentAt)} · ${Math.round(t.durationSeconds || 0)}s</span>
+        <button class="b-play${playing ? ' playing' : ''}" data-key="${esc(key)}" title="${playing ? 'Stop' : 'Play'}" aria-pressed="${playing}">${playing ? '⏹ Stop' : '▶ Play'}</button>
+        ${!t.deleted ? `<button class="b-up">↑</button><button class="b-dn">↓</button>
+        <button class="b-pin" title="${t.pinned ? 'Unpin' : 'Pin to top'}">${t.pinned ? '📌✓' : '📌'}</button>
+        <button class="b-hide" title="${t.hidden ? 'Un-hide' : 'Hide'}">${t.hidden ? '👁' : '🙈'}</button>
+        <button class="b-played" title="Toggle played">${t.wasPlayed ? '✓' : '○'}</button>
+        <button class="b-ren" title="Rename">✏</button>
+        <button class="b-dl" title="Download">⬇</button>` : ''}
+        ${erased ? '<span class="trk-meta" title="Deleted: the MP3 was erased from Storage">audio erased</span>'
+                  : `<button class="b-del ${t.deleted ? '' : 'danger'}">${t.deleted ? 'Undelete' : 'Delete'}</button>`}`;
+
+      const pb = row.querySelector('.b-play');
+      if (erased) { pb.disabled = true; pb.title = 'The audio was erased'; }
+      else pb.addEventListener('click', () => toggleAdminPreview(deviceId, t));
+      // Per-track user actions (admin allowed through by requirePrimaryOrAdmin)
+      const act = async (url, body) => {
+        setTrkBusy(row);
+        try { await api('POST', url, { deviceId, trackId: t.trackId, ...body }); await renderTracks(pane, deviceId); }
+        catch (e) { toast(e.message); await renderTracks(pane, deviceId); }
+      };
+      if (!t.deleted) {
+        row.querySelector('.b-pin').addEventListener('click', () => act('/api/talelight/setPinned', { pinned: !t.pinned }));
+        row.querySelector('.b-hide').addEventListener('click', () => act('/api/talelight/setHidden', { hidden: !t.hidden }));
+        row.querySelector('.b-played').addEventListener('click', () => act('/api/talelight/adminSetPlayed', { played: !t.wasPlayed }));
+        row.querySelector('.b-dl').addEventListener('click', () => downloadAudio(deviceId, t));
+        row.querySelector('.b-ren').addEventListener('click', async () => {
+          const nl = await promptDialog({ title: 'Rename message', value: t.label, okLabel: 'Rename' });
+          if (nl === null || !nl.trim() || nl.trim() === t.label) return;
+          act('/api/talelight/renameTrack', { label: nl.trim() });
+        });
+      }
+      if (!erased) row.querySelector('.b-del').addEventListener('click', async () => {
+        const deleting = !t.deleted;
+        if (deleting) {
+          const ok = await confirmDialog({
+            title: 'Delete this message?',
+            bodyHtml: esc(t.label) + '<br><span class="dev-meta">Removed from the light at its next sync, and ' +
+                      'its audio is erased from Storage now. This cannot be undone.</span>',
+            okLabel: 'Delete', danger: true,
+          });
+          if (!ok) return;
+        }
+        setTrkBusy(row);
+        try {
+          await api('POST', '/api/talelight/adminSetTrackDeleted',
+                    { deviceId, trackId: t.trackId, deleted: deleting });
+          toast(deleting ? 'Message deleted' : 'Message restored');
+          await renderTracks(pane, deviceId);
+        } catch (e) {
+          toast(e.message);
+          await renderTracks(pane, deviceId);   // restore the row state
+        }
+      });
+      if (!t.deleted) {
+        row.querySelector('.b-up').addEventListener('click', () => moveTrack(pane, deviceId, active, idx, -1, row));
+        row.querySelector('.b-dn').addEventListener('click', () => moveTrack(pane, deviceId, active, idx, +1, row));
+      }
+      pane.appendChild(row);
+    });
+  } catch (e) {
+    pane.innerHTML = '';
+    toast(e.message);
+  }
+}
+
+async function moveTrack(pane, deviceId, active, idx, dir, row) {
+  const to = idx + dir;
+  if (to < 0 || to >= active.length) return;
+  if (row) setTrkBusy(row);
+  const order = active.map(t => t.trackId);
+  [order[idx], order[to]] = [order[to], order[idx]];
+  try {
+    await api('POST', '/api/talelight/adminReorder', { deviceId, order });
+    await renderTracks(pane, deviceId);
+  } catch (e) { toast(e.message); await renderTracks(pane, deviceId); }
+}
+
+// Semver-ish compare, mirrors the server's. Only drives the rollback warning —
+// the server decides what devices actually get.
+function cmpVersion(a, b) {
+  const A = a.split('.').map(Number), B = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) - (B[i] || 0); }
+  return 0;
+}
+
+// ─── Confirm dialog ──────────────────────────────────────────────────────────
+// Promise-based so it reads like confirm() at the call site. Resolves false on
+// Cancel, backdrop click or Escape — anything ambiguous means "don't".
+let modalResolve = null;
+
+function closeModal(result) {
+  if (!modalResolve) return;
+  document.getElementById('modal-back').classList.remove('show');
+  const done = modalResolve;
+  modalResolve = null;
+  done(result);
+}
+
+function confirmDialog({ title, bodyHtml, okLabel = 'Confirm', danger = false }) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = bodyHtml;
+  const ok = document.getElementById('modal-ok');
+  ok.textContent = okLabel;
+  ok.className = danger ? 'danger' : 'primary';
+  document.getElementById('modal-back').classList.add('show');
+  ok.focus();
+  return new Promise(resolve => { modalResolve = resolve; });
+}
+
+// Styled text prompt (replaces window.prompt). Resolves the entered string on
+// OK, or null on Cancel/Escape/backdrop.
+function promptDialog({ title, value = '', placeholder = '', okLabel = 'Save' }) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML =
+    `<input id="modal-input" class="modal-input" value="${esc(value)}" placeholder="${esc(placeholder)}">`;
+  const ok = document.getElementById('modal-ok');
+  ok.textContent = okLabel; ok.className = 'primary';
+  document.getElementById('modal-back').classList.add('show');
+  const input = document.getElementById('modal-input');
+  input.focus(); input.select();
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') closeModal(true); });
+  // Read the field value at resolve time (the node still exists when done() runs)
+  return new Promise(resolve => {
+    modalResolve = (okd) => resolve(okd ? document.getElementById('modal-input').value : null);
+  });
+}
+
+document.getElementById('modal-ok').addEventListener('click', () => closeModal(true));
+document.getElementById('modal-cancel').addEventListener('click', () => closeModal(false));
+document.getElementById('modal-back').addEventListener('click', e => {
+  if (e.target.id === 'modal-back') closeModal(false);   // backdrop only, not the card
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(false); });
+
+// ─── Firmware ────────────────────────────────────────────────────────────────
+// One hardware variant (PCBV3), so one flat list: adminFirmwareVersions
+// returns { hwId: 'PCBV3', versions, activeKey }.
+async function loadFirmware() {
+  const box = document.getElementById('fw-list');
+  box.innerHTML = '<span class="spinner"></span>';
+  try {
+    const { versions = [], activeKey } = await api('GET', '/api/talelight/adminFirmwareVersions');
+    const activeVersion = versions.find(v => v.key === activeKey)?.version;
+    box.innerHTML = versions.length ? '' : '<div class="dev-meta">No firmware uploaded.</div>';
+
+    if (versions.length && !activeKey) {
+      const note = document.createElement('div');
+      note.className = 'dev-meta';
+      note.style.marginBottom = '8px';
+      note.textContent = 'No active version — devices keep whatever they are running.';
+      box.appendChild(note);
+    }
+
+    versions.forEach(v => {
+      const isActive = v.key === activeKey;
+      const row = document.createElement('div');
+      row.className = 'fw' + (isActive ? ' active' : '');
+      row.innerHTML = `
+        <span class="fw-active-cell">
+          <input type="radio" name="fw-active" id="fw-a-${esc(v.key)}" ${isActive ? 'checked' : ''}>
+          <label for="fw-a-${esc(v.key)}">${isActive ? 'Active' : 'Set active'}</label>
+        </span>
+        <b class="fw-ver">${esc(v.version)}</b>
+        <span class="dev-meta">${(v.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${fmtDate(v.uploadedAt)}</span>
+        <span class="fw-spacer"></span>
+        <button class="f-del danger">Delete</button>`;
+
+      row.querySelector('input[type="radio"]').addEventListener('change', async e => {
+        if (!e.target.checked) return;
+        const older = activeVersion && cmpVersion(v.version, activeVersion) < 0;
+        const ok = await confirmDialog({
+          title: 'Activate firmware ' + v.version + '?',
+          bodyHtml:
+            `<p>Every light will install <b>${esc(v.version)}</b> on its next check` +
+            (activeVersion ? `, replacing <b>${esc(activeVersion)}</b>` : '') + `.</p>` +
+            (older ? `<div class="note">⚠ ${esc(v.version)} is older than the current active ` +
+                     `${esc(activeVersion)} — this is a rollback. Devices already on ` +
+                     `${esc(activeVersion)} will downgrade.</div>` : ''),
+          okLabel: 'Activate',
+        });
+        // Re-render either way: on cancel this restores the radio, which the
+        // browser already moved before we ever got asked
+        if (!ok) { loadFirmware(); return; }
+        try {
+          await api('POST', '/api/talelight/adminSetActiveFirmware', { key: v.key });
+          toast('Active version: ' + v.version);
+        } catch (err) { toast(err.message); }
+        loadFirmware();
+      });
+
+      row.querySelector('.f-del').addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete firmware ' + v.version + '?',
+          bodyHtml: `<p>The binary is removed for good.</p>` +
+            (isActive ? `<div class="note">⚠ ${esc(v.version)} is the active version. ` +
+                        `Deleting it leaves no active version, and devices keep whatever ` +
+                        `they are running until you activate another.</div>` : ''),
+          okLabel: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        try { await api('POST', '/api/talelight/adminDeleteFirmware', { key: v.key }); loadFirmware(); }
+        catch (e) { toast(e.message); }
+      });
+      box.appendChild(row);
+    });
+  } catch (e) {
+    box.innerHTML = '';
+    toast('Firmware: ' + e.message);
+  }
+}
+
+// ── Firmware drop zone ────────────────────────────────────────────────────
+// The dropped file is written back into the #fw-file input (via DataTransfer)
+// rather than held in a variable of its own: the input stays the single source
+// of truth, so the browse button, the drop zone and the upload handler can't
+// disagree about which file is armed.
+const fwDrop     = document.getElementById('fw-drop');
+const fwDropName = document.getElementById('fw-drop-name');
+const fwFile     = document.getElementById('fw-file');
+
+function showFwName(file) {
+  fwDropName.textContent = file ? `${file.name} — ${(file.size / 1024).toFixed(0)} KB` : '';
+}
+
+async function armFwFile(file) {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.bin')) { toast('Firmware must be a .bin file'); return; }
+  // Warn on firmware.factory.bin: it is the merged bootloader + partitions +
+  // app image for offset-0 serial flashing. httpUpdate writes the payload
+  // straight into the app partition, so a factory image bricks the slot.
+  if (/factory/i.test(file.name)) {
+    const ok = await confirmDialog({
+      title: 'That looks like a factory image',
+      bodyHtml: `<p><b>${esc(file.name)}</b> merges the bootloader, partition table and app image ` +
+                `for flashing at offset 0.</p><p>OTA needs the bare app image — <b>firmware.bin</b>. ` +
+                `Flashing a factory image over the air bricks the app partition.</p>`,
+      okLabel: 'Use it anyway',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  fwFile.files = dt.files;
+  showFwName(file);
+}
+
+fwDrop.addEventListener('click', () => fwFile.click());
+// Browsing goes through the same gate as dropping — otherwise picking a
+// factory image by hand skips the warning that dropping one raises. The input
+// is cleared first and re-armed only if armFwFile accepts the file.
+fwFile.addEventListener('change', async () => {
+  const picked = fwFile.files[0];
+  if (!picked) { showFwName(null); return; }
+  fwFile.value = '';
+  showFwName(null);
+  await armFwFile(picked);
+});
+
+// dragenter/dragleave also fire when the pointer crosses a CHILD element, so a
+// plain toggle flickers the highlight. Count depth instead.
+let fwDragDepth = 0;
+fwDrop.addEventListener('dragenter', e => {
+  e.preventDefault();
+  if (++fwDragDepth === 1) fwDrop.classList.add('over');
+});
+fwDrop.addEventListener('dragover', e => { e.preventDefault(); });
+fwDrop.addEventListener('dragleave', () => {
+  if (--fwDragDepth <= 0) { fwDragDepth = 0; fwDrop.classList.remove('over'); }
+});
+fwDrop.addEventListener('drop', e => {
+  e.preventDefault();
+  fwDragDepth = 0;
+  fwDrop.classList.remove('over');
+  armFwFile(e.dataTransfer.files[0]);
+});
+
+// A miss would otherwise make the browser navigate to the dropped file and
+// throw the half-filled form away
+['dragover', 'drop'].forEach(evt =>
+  window.addEventListener(evt, e => { if (!fwDrop.contains(e.target)) e.preventDefault(); }));
+
+document.getElementById('fw-upload').addEventListener('click', async () => {
+  const version = document.getElementById('fw-version').value.trim();
+  const file = document.getElementById('fw-file').files[0];
+  if (!/^\d+\.\d+\.\d+$/.test(version)) { toast('Version must be x.y.z'); return; }
+  if (!file) { toast('Choose a .bin file'); return; }
+  const btn = document.getElementById('fw-upload');
+  btn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('version', version);
+    fd.append('file', file, file.name);
+    await api('POST', '/api/talelight/adminUploadFirmware', fd);
+    toast('Firmware ' + version + ' uploaded');
+    document.getElementById('fw-version').value = '';
+    document.getElementById('fw-file').value = '';
+    showFwName(null);
+    loadFirmware();
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; }
+});
+</script>
+</body>
+</html>

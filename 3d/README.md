@@ -1,0 +1,78 @@
+# 3D-printed parts (TaleLight enclosure 0.12.0, TTP223 build)
+
+The enclosure was modelled in code (build123d) and checked against the PCB's KiCad file. Every part is here as **STL**
+(to print) and **STEP** (to open or remix in Fusion, FreeCAD, Onshape ...). The same files, zipped, are in the
+[v1.0 release](https://github.com/zvikapika/talelight/releases/tag/v1.0) as `talelight-print-0.12.0-ttp223.zip`.
+
+Licence: [CC BY-NC-SA 4.0](../LICENSES/CC-BY-NC-SA-4.0.txt).
+
+## Parts
+
+| File | Qty | Material | Orientation on the bed | Supports |
+|---|---|---|---|---|
+| `ttp223/talelight_shell_ttp223.stl` | 1 | **translucent PETG** (the light shines through it) | upright, parting edge on the bed | yes, see below |
+| `common/talelight_base.stl` | 1 | opaque PLA (any colour) | upright, floor on the bed | none in the walls |
+| `common/talelight_pcb_plate.stl` | 1 | PLA or PETG | on its flat back face | none |
+| `common/talelight_battery_holder_clip8.stl` **or** `_clip6.stl` | 1 | PLA or PETG | top face down (the STL is already in this pose) | none |
+| `common/talelight_battery_lid.stl` | 1 | PLA (base colour) | outside face down | none (the 2.2 mm hinge tongue is a short overhang; enable support if it droops) |
+| `common/talelight_caps.stl` | 1 file = 4 caps | PLA (base colour) | as in the file | none |
+| `test/talelight_clip_coupon.stl` | 1 | as the holder | flat | none: print it first to try your battery clips |
+| `common/talelight_led_band_template.dxf` | - | paper, 1:1 | - | the bending template for the metal LED band |
+| `ttp223/talelight_ttp223_assembly.step` | - | - | - | the whole assembly with named, coloured bodies (for reference, not for printing) |
+
+Print the battery holder that matches your clips: `_clip8` for 8 × 13 mm leaf clips (the ones the design uses: the same
+part at + and −), `_clip6` for 6 mm wide clips.
+
+## Print settings
+
+Tested on a Bambu Lab H2D with a 0.4 mm nozzle.
+
+- **Layer height:** 0.2 mm everywhere (0.16 mm on the shell for a smoother skin).
+- **Shell:** translucent PETG, upright. Tree supports from the build plate only, inside under the top features, and
+  under **speaker ledge #4** (the ledge in the top corner on the speaker's entry side): paint a support enforcer on that
+  ledge's underside only, because its flat underside starts in mid-air. The rest of the speaker plane, the rails, the
+  ledges and the stoppers need **no** supports: every underside is at least 45°, plus the 15 mm window bridge and a 1 mm
+  flat strip under the top rail. **Exclude those from auto supports**, or support ends up trapped in the 3.40 mm speaker
+  slot. Pull the ledge-#4 support out with pliers through the open back of the shell before you insert the speaker.
+- **Top plateau:** the touch pad area is a flat plateau (Ø11, 1.5 mm proud, R1.0 edges) with a 0.5 mm groove ring
+  around it. The groove is an open slot in the top skin: check it in the slicer preview. There is 3.05 mm of solid PETG
+  over the TTP223 pad.
+- **Base:** in the slicer preview, check the Ø11 USB-C hole, the top edge of the OLED window and the small bridges in the
+  4 screw posts. The PCB-plate slit and the two LED-band slits are fit-critical (they taper so the parts jam in place).
+- **Battery holder:** the clip slots are 0.6 mm wide and must stay open: no elephant's foot at the slot ends.
+- **PCB plate:** flat faces matter (it slides into a 2.4 mm slit). Trim any insert melt on the back face flush.
+
+## Hardware
+
+| Item | Qty | Where |
+|---|---|---|
+| Heat-set insert M3 × 5 long × OD 5 | 4 + 3 + 1 | 4 shell bosses, 3 PCB-plate bosses (holes Ø4.7), 1 in the base crossbar for the battery-lid screw |
+| Screw M3 × 16 (13-20 fit), head Ø ≤ 6 | 4 | base posts → shell bosses, from below (needs a driver with a shaft < 6 mm and ≥ 50 mm reach) |
+| Screw M3 × 6, head Ø ≤ 6 | 3 | PCB → PCB plate |
+| Screw M3 × 5 | 4 | screen module → base (self-threading into Ø2.5 pilots) |
+| Screw ISO 4762 M3 × 8 socket head | 1 | battery lid (2.5 mm hex) |
+
+Insert iron temperature to start from: ~210-220 °C for PLA, ~235-245 °C for PETG. Try one on a scrap print first.
+
+The screen-module screws are reached through the 4 numbered access holes in the base's back wall (Ø4 inside): use a
+driver with a shaft ≤ Ø3.6 (precision PH1 or 2.5 mm hex). The 4 printed caps close the holes.
+
+## Assembly notes
+
+- **TTP223 module:** with the shell upside down, put the board in pad side down, in the window 5.5 mm behind its seat,
+  and slide it **forward** until it stops; then plug in the dupont lead.
+- **Speaker** (Ø50 frame, 20 mm deep, 3.5 mm flange): solder the leads first. With the shell off the base, upright,
+  seen from behind, the entry side is on your right (on your left when you face the grille). Bring the speaker up
+  through the open bottom, centre about 19.5 mm toward the entry side, terminals toward the entry side; push it forward
+  flat onto the levelling plane, then slide it sideways along the two rails until it stops on the two V stoppers. The
+  rails squeeze the frame 0.25 mm per side and the 3.40 mm slot squeezes the flange: a firm push.
+- **Battery:** one 18650, flat top, 65 mm long (64.5-65.5 recommended, 66.2 max: button-top and protected cells are too
+  long). The holder end next to the lid hinge is **+**. Solder each lead on the back of its clip plate along one edge
+  (no solder on the edge or the front), thread it up through that edge's wire relief, and push the clip (fold down, leaf
+  toward the cell) into its slot until it clicks. Press the lid insert into the crossbar's 4.7 mm hole from below
+  (flush) before the holder goes in; close the lid (key into the slot next to the crossbar) and drive the M3 × 8 until
+  the head seats in the lid's counterbore.
+- **LED band:** the two base slits are 12.4 mm long × 15 mm deep, 2.0 mm wide at the top tapering to 1.2 mm. Measure
+  your band's thickness and cut both legs at the matching tick of the DXF template (1.2 / 1.4 / 1.6 / 1.8 mm).
+
+Step-by-step photos and renders are in the Instructable.

@@ -1,0 +1,33 @@
+#pragma once
+// TaleLight firmware -- YOUR backend.
+//
+// Copy this file to include/user_config.h (git-ignored) and fill in the
+// Hosting address of YOUR Firebase project (docs/firebase-setup.md, step 9).
+// tools/setup_firebase.sh writes it for you at the end of a successful setup.
+//
+// The light talks ONLY to the address below: every API call goes to
+// TL_API_BASE (the Hosting rewrites to your Cloud Functions), the QR code on
+// the screen and the "go to ..." texts point at TL_WEB_APP_URL. OTA firmware
+// and tale audio come from the URLs YOUR functions hand out.
+
+// Host name of your Firebase Hosting site, without https:// and without a
+// trailing slash. The default site of a project is <project-id>.web.app.
+#define TL_SITE_HOST   "your-project-id.web.app"
+
+// Your time zone as a POSIX TZ string: the light syncs every night at 02:00
+// local time and shows dates as DD/MM/YY HH:MM. Examples:
+//   "UTC0"                          UTC
+//   "GMT0BST,M3.5.0/1,M10.5.0"      UK / Ireland / Portugal
+//   "CET-1CEST,M3.5.0,M10.5.0/3"    Central Europe
+//   "EST5EDT,M3.2.0,M11.1.0"        US Eastern
+//   "PST8PDT,M3.2.0,M11.1.0"        US Pacific
+//   "IST-2IDT,M3.4.4/26,M10.5.0"    Israel
+#define TL_TZ_INFO     "UTC0"
+
+// ---- normally nothing to change below this line -------------------------
+#define TL_WEB_APP_URL "https://" TL_SITE_HOST
+#define TL_API_BASE    TL_WEB_APP_URL "/api/talelight"
+
+// Remote debug logging (the original product sent touch/sync diagnostics to
+// a private log service). Not part of this public build: 0 compiles it out.
+#define TL_REMOTE_LOG  0

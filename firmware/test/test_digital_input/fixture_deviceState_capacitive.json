@@ -1,0 +1,1 @@
+{"deviceId":"tlFixtureDevice0000000002","config":{"name":"Hall","brightnessPct":40,"volumePct":50,"oledTimeoutSec":30,"sleepTimeoutSec":3600,"touchPressDropPct":null,"touchSensitivity":5,"touchInput":"capacitive","digitalActiveLevel":"high","digitalDebounceMs":30,"screenRotation":0,"ampGainDb":20},"tracks":[]}

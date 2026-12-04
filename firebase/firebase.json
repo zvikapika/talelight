@@ -1,0 +1,207 @@
+{
+  "hosting": {
+    "target": "talelight",
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/talelight/uploadMessage",
+        "function": "talelightUpload"
+      },
+      {
+        "source": "/api/talelight/deviceState",
+        "function": "talelightGetDeviceState"
+      },
+      {
+        "source": "/api/talelight/deleteTrack",
+        "function": "talelightDeleteTrack"
+      },
+      {
+        "source": "/api/talelight/setPinned",
+        "function": "talelightSetPinned"
+      },
+      {
+        "source": "/api/talelight/setHidden",
+        "function": "talelightSetHidden"
+      },
+      {
+        "source": "/api/talelight/renameTrack",
+        "function": "talelightRenameTrack"
+      },
+      {
+        "source": "/api/talelight/allTracks",
+        "function": "talelightGetAllTracks"
+      },
+      {
+        "source": "/api/talelight/myDevices",
+        "function": "talelightGetMyDevices"
+      },
+      {
+        "source": "/api/talelight/registerDevice",
+        "function": "talelightRegisterDevice"
+      },
+      {
+        "source": "/api/talelight/createInvite",
+        "function": "talelightCreateInvite"
+      },
+      {
+        "source": "/api/talelight/revokeInvites",
+        "function": "talelightRevokeInvites"
+      },
+      {
+        "source": "/api/talelight/removeMember",
+        "function": "talelightRemoveMember"
+      },
+      {
+        "source": "/api/talelight/deviceConfig",
+        "function": "talelightGetDeviceConfig"
+      },
+      {
+        "source": "/api/talelight/setDeviceConfig",
+        "function": "talelightSetDeviceConfig"
+      },
+      {
+        "source": "/api/talelight/forgetDevice",
+        "function": "talelightForgetDevice"
+      },
+      {
+        "source": "/api/talelight/syncPlayed",
+        "function": "talelightSyncPlayed"
+      },
+      {
+        "source": "/api/talelight/reorderTracks",
+        "function": "talelightReorderTracks"
+      },
+      {
+        "source": "/api/talelight/checkUpdate",
+        "function": "talelightCheckUpdate"
+      },
+      {
+        "source": "/api/talelight/activationState",
+        "function": "talelightActivationState"
+      },
+      {
+        "source": "/api/talelight/trackUrl",
+        "function": "talelightTrackUrl"
+      },
+      {
+        "source": "/api/talelight/audioUrl",
+        "function": "talelightAudioUrl"
+      },
+      {
+        "source": "/api/talelight/deviceAuth",
+        "function": "talelightDeviceAuth"
+      },
+      {
+        "source": "/api/talelight/adminDeviceAuth",
+        "function": "talelightAdminDeviceAuth"
+      },
+      {
+        "source": "/api/talelight/touchCollect",
+        "function": "talelightTouchCollect"
+      },
+      {
+        "source": "/api/talelight/adminCheck",
+        "function": "talelightAdminCheck"
+      },
+      {
+        "source": "/api/talelight/adminDevices",
+        "function": "talelightAdminDevices"
+      },
+      {
+        "source": "/api/talelight/adminTracks",
+        "function": "talelightAdminTracks"
+      },
+      {
+        "source": "/api/talelight/adminSetTrackDeleted",
+        "function": "talelightAdminSetTrackDeleted"
+      },
+      {
+        "source": "/api/talelight/adminSetPlayed",
+        "function": "talelightAdminSetPlayed"
+      },
+      {
+        "source": "/api/talelight/adminPurgeTrack",
+        "function": "talelightAdminPurgeTrack"
+      },
+      {
+        "source": "/api/talelight/adminMembers",
+        "function": "talelightAdminMembers"
+      },
+      {
+        "source": "/api/talelight/adminRemoveMember",
+        "function": "talelightAdminRemoveMember"
+      },
+      {
+        "source": "/api/talelight/adminSetPrimary",
+        "function": "talelightAdminSetPrimary"
+      },
+      {
+        "source": "/api/talelight/adminReorder",
+        "function": "talelightAdminReorder"
+      },
+      {
+        "source": "/api/talelight/adminDeleteDevice",
+        "function": "talelightAdminDeleteDevice"
+      },
+      {
+        "source": "/api/talelight/adminUploadFirmware",
+        "function": "talelightAdminUploadFirmware"
+      },
+      {
+        "source": "/api/talelight/adminFirmwareVersions",
+        "function": "talelightAdminFirmwareVersions"
+      },
+      {
+        "source": "/api/talelight/adminSetActiveFirmware",
+        "function": "talelightAdminSetActiveFirmware"
+      },
+      {
+        "source": "/api/talelight/adminDeleteFirmware",
+        "function": "talelightAdminDeleteFirmware"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "talelight",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
+    }
+  ],
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "functions": {
+      "port": 5001
+    },
+    "database": {
+      "port": 9000
+    },
+    "hosting": {
+      "port": 5000
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4000
+    }
+  }
+}

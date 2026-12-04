@@ -1,0 +1,12 @@
+{
+  "name": "exmachina-common-led-util",
+  "version": "2.2.0",
+  "description": "Object-oriented NeoPixelBus-based LED animation library. One LedStrip runs one active LedEffect at a time (solid, fade, pulse, rainbow, blink, particles, progress, rainbow-confirm); multiple independent LedStrip instances for products with multiple physical LED elements. Non-blocking Show() so LED animation never stalls concurrent I2S audio playback.",
+  "keywords": "esp32, neopixel, ws2812, led, animation, neopixelbus",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "dependencies": {
+    "makuna/NeoPixelBus": "^2.8.4"
+  },
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "exmachina-common-audio-util",
+  "version": "2.2.5",
+  "description": "Project-agnostic I2S MP3 playback. Two additive paths: (1) synchronous ESP8266Audio-based playback from SPIFFS/SD/any fs::FS/PROGMEM/CBR byte range via audioSetup(AudioConfig); (2) background-FreeRTOS-task Helix decode with jog/seek, position/duration tracking, and resume-from-position via audioTaskSetup(AudioTaskConfig). v2.2.1 adds AudioTaskConfig::maxGainTask (default 1.0, matching the path's original unattenuated behaviour) -- a headroom ceiling for the task path's PCM volume scaling, mirroring AudioConfig::maxGain's existing role on path 1. Existing v2.1.x/v2.2.0 consumers are unaffected -- the new field defaults to prior behaviour exactly.",
+  "keywords": "esp32, audio, i2s, mp3, sd, sd_mmc, spiffs, helix, seek",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "dependencies": {
+    "earlephilhower/ESP8266Audio": "https://github.com/earlephilhower/ESP8266Audio.git#2.0.0",
+    "arduino-libhelix": "https://github.com/pschatzmann/arduino-libhelix.git"
+  },
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+}

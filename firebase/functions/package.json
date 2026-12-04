@@ -1,0 +1,20 @@
+{
+  "name": "talelight-functions",
+  "description": "Cloud Functions for TaleLight",
+  "private": true,
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/hw_id.test.js test/device_auth.test.js test/content_disposition.test.js test/touch_sensitivity.test.js test/touch_input.test.js test/track_guard.test.js test/screen_rotation.test.js test/deleted_device.test.js test/activation_v2.test.js test/private_audio.test.js test/p0c.test.js test/amp_gain.test.js test/tl_config.test.js",
+    "serve": "firebase emulators:start --only functions,hosting"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0",
+    "busboy": "^1.6.0",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0"
+  }
+}
