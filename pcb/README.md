@@ -36,14 +36,15 @@ The gerbers, the drill files, the schematic PDF and the STEP were regenerated fr
 4. The connectors, pin headers and module sockets are through-hole parts. JLC fitted them in some of my batches; if your
    order doesn't offer it, deselect those lines and solder them yourself. They are all 2.54 mm headers/sockets and
    2.5 mm JST-XH sockets, easy joints.
-5. On the placement preview, check that the parts sit on their pads (Q4's pin 1, the gate, should land on the pad next
-   to R14), then add to cart.
+5. On the placement preview, check that the parts sit on their pads and that the polarised ones (C4, the transistors
+   Q1-Q4) match the pin-1 and + marks on the board, then add to cart.
 6. Not on the BOM, by design: the **D32**, the **PCM5102** module and the **PAM8403** module (U1, U2, U3: you plug them
    in), the unused footprints J12 and J13, and the solder jumpers JP1-JP4 (bare pads).
 
-Cost estimate (not a quote; without shipping, customs and VAT): **≈ $78 for 5 boards (≈ $16 each), ≈ $100 for 10**.
-The parts are about $16 for 5 boards; most of the rest is JLC's per-order fee of about $3 for each of the 13 "extended"
-part lines, so 10 boards cost much less per board.
+Cost estimate (not a quote; without shipping, customs and VAT): **≈ $79 for 5 boards (≈ $16 each), ≈ $102 for 10**.
+The parts are $16.10 for 5 boards (JLC parts API, 2026-12-05); about $40 is JLC's per-order fee of about $3.07 for each of
+the 13 "extended" part lines, and the rest is the board and assembly setup as in the v4.4 calculation. 10 boards cost much
+less per board.
 
 ## The amplifier module (U3)
 
