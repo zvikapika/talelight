@@ -65,9 +65,10 @@ cd firmware && pio run -e esp32dev -t upload
 | [`tools/`](tools/) | `setup_firebase.sh` (creates and deploys your backend), `publish_firmware.js` (opt-in OTA to your lights) |
 | [`docs/`](docs/) | [firebase-setup.md](docs/firebase-setup.md), [user-guide.md](docs/user-guide.md), [architecture.md](docs/architecture.md), [security.md](docs/security.md) |
 
-Releases: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) (current) has the print bundle, the AudioApp 4.2
-PCB order files and the prebuilt test firmware 1.1.0 (v1.1 had test firmware 1.0.2). v1.0 had a later board revision (v4.4)
-that has not been built yet; use v1.2.
+Releases: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has the print bundle, the AudioApp 4.2
+PCB order files and the prebuilt test firmware 1.1.0 (v1.1 had test firmware 1.0.2).
+[v1.3](https://github.com/zvikapika/talelight/releases/tag/v1.3) (current) adds only the test firmware 1.2.1; take the
+print bundle and PCB files from v1.2. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.2/v1.3.
 
 ## Status, at the time of writing (December 2026)
 
