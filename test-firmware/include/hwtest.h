@@ -51,9 +51,19 @@ void report(hwt::Status s, const char *fmt, ...) __attribute__((format(printf, 2
 extern bool gAutoOnly;   // `all auto`: no operator present
 
 // ── Rail (hw_rail.cpp) ──────────────────────────────────────────────────────
-// Soft start like TaleLight 3.7.44: 150 ms 20 kHz PWM ramp, brownout detector
-// held off for ramp + 1.5 s, then (i2sSilence) I2S zeros started at once.
-void railOn(bool i2sSilence = true);
+// Soft start like TaleLight 3.7.44-3.7.59: I2S pins undriven, 150 ms 20 kHz
+// PWM ramp (75 steps), brownout detector held off for ramp + 1.5 s after
+// fully on, then (i2sSilence) I2S zeros started at once, first LED frame at
+// +20 ms. rampMs 0 = gRailCfg.rampMs.
+static const uint32_t kRailRampMsDefault = 150;     // TaleLight RAIL_ON_RAMP_MS
+static const uint32_t kRailPwmHzDefault = 20000;    // RAIL_PWM_FREQ_HZ
+struct RailCfg {        // 1.2.0 experiment knobs, RAM only (a reset restores the defaults)
+  uint32_t rampMs;      // `ramp <ms>` (0 = hard switch)
+  uint32_t pwmHz;       // `railhz <hz>`
+  bool boHold;          // `bo hold|keep`: brownout detector held off around the ramp
+};
+extern RailCfg gRailCfg;
+void railOn(bool i2sSilence = true, uint32_t rampMs = 0);
 // Stops I2S after 50 ms of zeros, waits 40 ms, POWER_CTRL LOW 5 ms, then
 // INPUT (as deep sleep leaves it).
 void railOff();
@@ -62,6 +72,26 @@ bool railIsOn();
 // audio quiet-down.
 void railOnRaw();
 void railCutRaw();
+// 1.2.1 bisect aid: `count` single on-pulses of POWER_CTRL, `us` each (no
+// PWM, no ramp), `gapMs` apart, then LOW 5 ms and released. A short on
+// VCC_SW/VBAT_SW would hurt at any width; an inrush/load problem only above
+// some width. Rail must be off. Q2 (VBAT->VBAT_SW) and Q3 (3V3->VCC_SW) share
+// ONE gate net (Q1 collector, R2 to VBAT) on v4.2: they can't be pulsed apart.
+void railPulse(uint32_t us, uint32_t count, uint32_t gapMs);
+
+// ── No-cell guard (main.cpp, 1.2.0) ─────────────────────────────────────────
+// VBAT (rail off) > hwt::kNoCellMv = no 18650 cell: switching the rail drops
+// the USB serial link (the D32's CH340 resets; the ESP32 keeps running).
+// railBlocked() reads
+// VBAT and, with no cell and no `force`, prints the warning and returns true:
+// the caller must not switch the rail. Rail already on / `force` armed ->
+// false. gForce is armed by `force` and cleared after the next command.
+bool railBlocked();
+extern bool gForce;
+uint32_t readVbatMv(uint32_t *rawOut = nullptr, int *calType = nullptr);   // tests_core.cpp
+// Highest (and lowest) of 20 reads over ~200 ms: with no cell the charger
+// output is not steady (4.6-4.95 V single reads on the v4.2 bench board).
+uint32_t vbatPeakMv(uint32_t *minOut = nullptr);
 
 // ── Audio (hw_audio.cpp): legacy I2S driver on I2S0, 44.1 kHz 16-bit ───────
 bool audioBegin();          // install + zeros (no-op if running)

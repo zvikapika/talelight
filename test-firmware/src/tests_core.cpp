@@ -35,7 +35,6 @@ void tChip() {
 }
 
 // ── battery (legacy ADC1 + esp_adc_cal, as TalkieClockie 1.9.76) ───────────
-uint32_t readVbatMv(uint32_t *rawOut = nullptr, int *calType = nullptr);
 uint32_t readVbatMv(uint32_t *rawOut, int *calTypeOut) {
   static esp_adc_cal_characteristics_t chars;
   static int calType = -1;
@@ -56,6 +55,18 @@ uint32_t readVbatMv(uint32_t *rawOut, int *calTypeOut) {
   return esp_adc_cal_raw_to_voltage(raw, &chars) * BATTERY_DIVIDER;
 }
 
+uint32_t vbatPeakMv(uint32_t *minOut) {
+  uint32_t hi = 0, lo = 0xFFFFFFFF;
+  for (int i = 0; i < 20; i++) {
+    uint32_t mv = readVbatMv();
+    if (mv > hi) hi = mv;
+    if (mv < lo) lo = mv;
+    delay(10);
+  }
+  if (minOut) *minOut = lo;
+  return hi;
+}
+
 void tBattery() {
   bool wasOn = railIsOn();
   if (wasOn) railOff();
@@ -67,7 +78,16 @@ void tBattery() {
   con("  VBAT %lu mV (raw %lu, cal %s), rail off\n", (unsigned long)mv, (unsigned long)raw,
       ct >= 0 && ct <= 2 ? kCal[ct] : "?");
   con("  USB 5V: not sensed on this board (no GPIO on /5V)\n");
+  // 1.2.0: a single read can catch a dip of the no-cell charger output; judge
+  // "no cell" on the peak of 20 reads (a cell never reads above ~4.25 V).
+  uint32_t lo, peak = vbatPeakMv(&lo);
+  if (cellMissing(peak)) {
+    con("  20 reads: %lu-%lu mV\n", (unsigned long)lo, (unsigned long)peak);
+    mv = peak;
+  }
   Verdict v = evalBattery(mv);
+  if (cellMissing(mv) && v.status == ST_SKIP)
+    con("  No 18650 cell detected: VBAT is the D32's USB charger output. Insert a charged cell to test it.\n");
   report(v.status, "%s", v.text);
 }
 

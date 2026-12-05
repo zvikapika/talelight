@@ -159,9 +159,15 @@ Verdict evalBattery(uint32_t mv) {
   if (mv < 3000) return mk(ST_FAIL, "%lu mV: below 3.0 V", (unsigned long)mv);
   if (mv < 3300) return mk(ST_WARN, "%lu mV: low cell", (unsigned long)mv);
   if (mv <= 4250) return mk(ST_PASS, "%lu mV", (unsigned long)mv);
-  if (mv <= 4500) return mk(ST_WARN, "%lu mV: charging, or USB with no cell", (unsigned long)mv);
-  return mk(ST_FAIL, "%lu mV: over range", (unsigned long)mv);
+  if (!cellMissing(mv)) return mk(ST_WARN, "%lu mV: charging (cell at the charger's 4.2 V)", (unsigned long)mv);
+  // 1.2.0: above kNoCellMv no cell is holding VBAT down -- it is the D32's
+  // charger output alone (4.7-4.8 V measured on a v4.2 board). Not a board
+  // fault: SKIP, not "over range FAIL" (1.0.0-1.1.0 failed it above 4.5 V).
+  if (mv <= kVbatMaxMv) return mk(ST_SKIP, "no cell: %lu mV = USB charger output only", (unsigned long)mv);
+  return mk(ST_FAIL, "%lu mV: over range (divider?)", (unsigned long)mv);
 }
+
+bool cellMissing(uint32_t mv) { return mv > kNoCellMv; }
 
 uint32_t slowClockHz(uint32_t cal) {
   if (!cal) return 0;

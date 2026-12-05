@@ -90,7 +90,23 @@ static void test_battery_eval() {
   TEST_ASSERT_EQUAL(ST_PASS, evalBattery(3300).status);
   TEST_ASSERT_EQUAL(ST_PASS, evalBattery(4250).status);
   TEST_ASSERT_EQUAL(ST_WARN, evalBattery(4300).status);
-  TEST_ASSERT_EQUAL(ST_FAIL, evalBattery(4600).status);
+  TEST_ASSERT_EQUAL(ST_WARN, evalBattery(4350).status);
+  // 1.2.0: no cell (USB charger output only) is SKIP "no cell", not FAIL.
+  Verdict nc = evalBattery(4756);
+  TEST_ASSERT_EQUAL(ST_SKIP, nc.status);
+  TEST_ASSERT_NOT_NULL(strstr(nc.text, "no cell"));
+  TEST_ASSERT_EQUAL(ST_SKIP, evalBattery(4351).status);
+  TEST_ASSERT_EQUAL(ST_SKIP, evalBattery(5300).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalBattery(5301).status);
+}
+
+static void test_no_cell_guard() {
+  TEST_ASSERT_FALSE(cellMissing(0));       // no reading: not "no cell" (the battery test FAILs it)
+  TEST_ASSERT_FALSE(cellMissing(3700));
+  TEST_ASSERT_FALSE(cellMissing(4200));    // full cell on the charger
+  TEST_ASSERT_FALSE(cellMissing(4350));
+  TEST_ASSERT_TRUE(cellMissing(4351));
+  TEST_ASSERT_TRUE(cellMissing(4756));     // the v4.2 bench board, USB only
 }
 
 static void test_xtal_math() {
@@ -273,6 +289,7 @@ int main(int, char **) {
   RUN_TEST(test_encoder_eval);
   RUN_TEST(test_touch_eval);
   RUN_TEST(test_battery_eval);
+  RUN_TEST(test_no_cell_guard);
   RUN_TEST(test_xtal_math);
   RUN_TEST(test_sweep);
   RUN_TEST(test_debouncer);

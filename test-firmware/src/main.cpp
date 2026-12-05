@@ -55,6 +55,7 @@ enum : uint8_t {
   F_TL = 4,         // TaleLight profile only
   F_TC = 8,         // TalkieClockie profile only
   F_SLEEP = 16,     // deep-sleeps; result recorded after the wake
+  F_RAIL = 32,      // switches the rail: the no-cell guard skips it (1.2.0)
 };
 struct TestDef {
   const char *name;
@@ -67,27 +68,27 @@ static const TestDef kTests[] = {
     {"chip", 0, tChip, "chip model/rev, flash, MAC, heap, PSRAM (none expected)"},
     {"battery", 0, tBattery, "VBAT on GPIO35 (calibrated ADC), rail off"},
     {"xtal", 0, tXtal, "32.768 kHz crystal start time + frequency (rtc_clk_cal)"},
-    {"i2c", 0, tI2c, "SDA/SCL pull-ups + bus scan (TaleLight expects OLED 0x3C)"},
-    {"rail", F_HUMAN | F_AUTOPART, tRail, "POWER_CTRL GPIO27: OLED follows the rail; LED on/off (operator)"},
-    {"sd", F_TL, tSd, "microSD: mount, type/size, 1 MiB write/read/verify + speed, delete"},
+    {"i2c", F_RAIL, tI2c, "SDA/SCL pull-ups + bus scan (TaleLight expects OLED 0x3C)"},
+    {"rail", F_HUMAN | F_AUTOPART | F_RAIL, tRail, "POWER_CTRL GPIO27: OLED follows the rail; LED on/off (operator)"},
+    {"sd", F_TL | F_RAIL, tSd, "microSD: mount, type/size, 1 MiB write/read/verify + speed, delete"},
     {"spiffs", F_TC, tSpiffs, "SPIFFS mount (formats only a blank one), 64 KB write/verify/delete"},
     {"wifi", 0, tWifiScan, "Wi-Fi scan: networks + strongest RSSI"},
     {"wifi_join", 0, tWifiJoin, "join the network given with `wifi <ssid> <pass>`"},
-    {"oled", F_HUMAN | F_AUTOPART | F_TL, tOled, "SH1106: pattern, white, black, 180 deg"},
-    {"leds", F_HUMAN, tLeds, "WS2812 colours, running dots, count (green every 5th)"},
-    {"tone_l", F_HUMAN, tToneL, "1 kHz left channel (J3)"},
-    {"tone_r", F_HUMAN, tToneR, "1 kHz right channel (J4)"},
-    {"tone_lr", F_HUMAN, tToneLR, "1 kHz both channels"},
-    {"sweep", F_HUMAN, tSweep, "100 Hz - 8 kHz sweep"},
-    {"hiss", F_HUMAN, tHiss, "I2S silence: listen for hiss/hum"},
-    {"volume", F_HUMAN, tVolume, "1 kHz at 10/25/50/75/100 % of the product max gain"},
-    {"clicks", F_HUMAN, tClicks, "rail on/off clicks: product sequence (A) vs none (B)"},
+    {"oled", F_HUMAN | F_AUTOPART | F_TL | F_RAIL, tOled, "SH1106: pattern, white, black, 180 deg"},
+    {"leds", F_HUMAN | F_RAIL, tLeds, "WS2812 colours, running dots, count (green every 5th)"},
+    {"tone_l", F_HUMAN | F_RAIL, tToneL, "1 kHz left channel (J3)"},
+    {"tone_r", F_HUMAN | F_RAIL, tToneR, "1 kHz right channel (J4)"},
+    {"tone_lr", F_HUMAN | F_RAIL, tToneLR, "1 kHz both channels"},
+    {"sweep", F_HUMAN | F_RAIL, tSweep, "100 Hz - 8 kHz sweep"},
+    {"hiss", F_HUMAN | F_RAIL, tHiss, "I2S silence: listen for hiss/hum"},
+    {"volume", F_HUMAN | F_RAIL, tVolume, "1 kHz at 10/25/50/75/100 % of the product max gain"},
+    {"clicks", F_HUMAN | F_RAIL, tClicks, "rail on/off clicks: product sequence (A) vs none (B)"},
     {"encoder", F_HUMAN | F_TL, tEncoder, "ENC_A/B 18/19: N clicks CW then CCW"},
     {"knob", F_HUMAN | F_TL, tKnobBtn, "knob button GPIO39 (active LOW, external pull-up)"},
     {"back", F_HUMAN | F_TL, tBackBtn, "BACK button GPIO5 (v4+)"},
     {"confirm", F_HUMAN | F_TL, tConfirmBtn, "CONFIRM button GPIO26 (v4+)"},
-    {"touch", F_HUMAN, tTouch, "capacitive pad GPIO15/T3: untouched vs touched"},
-    {"din", F_HUMAN, tDin, "digital input GPIO34 (TTP223, active HIGH): 3 taps"},
+    {"touch", F_HUMAN | F_RAIL, tTouch, "capacitive pad GPIO15/T3: untouched vs touched"},
+    {"din", F_HUMAN | F_RAIL, tDin, "digital input GPIO34 (TTP223, active HIGH): 3 taps"},
     {"sleep_timer", F_SLEEP, tSleepTimer, "deep sleep 5 s, timer wake"},
     {"sleep_din", F_HUMAN | F_SLEEP, tSleepDin, "deep sleep, wake by GPIO34 (ext0)"},
     {"sleep_knob", F_HUMAN | F_SLEEP | F_TL, tSleepKnob, "deep sleep, wake by the knob GPIO39 (ext1)"},
@@ -131,10 +132,55 @@ static void printSummary() {
   formatSummary(gRun.results, gRun.nResults, testName, emitLine, nullptr);
 }
 
+// ── No-cell guard (1.2.0) ───────────────────────────────────────────────────
+// Without an 18650 cell VBAT is only the D32's USB charger output (4.2-5.2 V,
+// not steady). Measured on the v4.2 bench board (README "Rail soft start"):
+// every rail switch-on then drops the USB serial link -- the CH340
+// disconnects and re-enumerates ~0.3 s later -- whatever the ramp (hard,
+// 75 ms ... 2 s, 20 kHz / 1 kHz / 200 Hz) or brownout setting. The ESP32
+// itself keeps running (uptime continuous, rail stays on), but the console
+// output is lost and a serial monitor that reopens the port resets the board
+// (DTR/RTS). So with no cell the tests that switch the rail are SKIPPED, not
+// failed. `force` runs them anyway, for the next command only.
+// With no cell the charger output is not steady: single reads on the v4.2
+// bench board spread 4.6-4.95 V and can catch a low point, which let a rail
+// test through in the first 1.2.0 build. A cell never reads above ~4.25 V, so
+// the guard takes the HIGHEST of 20 reads over ~200 ms.
+bool gForce = false;
+static bool sGuardWarned = false;   // full warning once per command
+
+
+static void noCellWarning(uint32_t mv) {
+  con("\n  !! No 18650 cell detected (VBAT %lu.%02lu V = USB charger only). Rail tests would drop the USB serial\n"
+      "  !! link (the D32's USB chip resets): skipping them. Insert a charged cell, or type `force` to run them anyway.\n\n",
+      (unsigned long)(mv / 1000), (unsigned long)((mv % 1000) / 10));
+}
+
+bool railBlocked() {
+  if (railIsOn()) return false;   // already on (and the board survived it)
+  uint32_t lo;
+  const uint32_t mv = vbatPeakMv(&lo);
+  if (!cellMissing(mv)) return false;
+  if (gForce) {
+    con("  [guard] no cell (VBAT %lu-%lu mV) -- `force`: switching the rail anyway (the USB link will drop ~0.3 s)\n",
+        (unsigned long)lo, (unsigned long)mv);
+    return false;
+  }
+  if (!sGuardWarned) noCellWarning(mv);
+  else con("  [guard] no cell (VBAT peak %lu mV): skipped\n", (unsigned long)mv);
+  sGuardWarned = true;
+  return true;
+}
+
 static void runOne(uint8_t i) {
   const TestDef &t = kTests[i];
   gCurTest = i;
   con("\n== %s: %s\n", t.name, t.help);
+  if ((t.flags & F_RAIL) && railBlocked()) {
+    report(ST_SKIP, "no cell (USB only): rail test skipped; `force` runs it");
+    gCurTest = kNoTest;
+    return;
+  }
   t.fn();
   gCurTest = kNoTest;
   railOff();   // safe default after every test
@@ -191,7 +237,13 @@ static void printHelp() {
   con("  leds <n>             expected LED count, 0 = not set: drive 64 (saved)\n");
   con("  detents <n>          encoder clicks to turn each way (saved)\n");
   con("  wifi <ssid> [pass]   set Wi-Fi credentials (RAM only) and run wifi_join; quote SSIDs with spaces\n");
-  con("  rail on|off          switch POWER_CTRL by hand (on = soft start + I2S silence)\n");
+  con("  rail on [ms]|off     switch POWER_CTRL by hand (on = soft start + I2S silence; ms = this ramp only)\n");
+  con("  rail pulse <us> [n] [gap ms]  n single on-pulses (no ramp), rail off after: short vs inrush bisect\n");
+  con("  ramp <ms>            soft-start ramp for this session (default %lu; 0 = hard switch; RAM only)\n",
+      (unsigned long)kRailRampMsDefault);
+  con("  railhz <hz>          ramp PWM frequency (default %lu; RAM only)\n", (unsigned long)kRailPwmHzDefault);
+  con("  bo hold|keep         brownout detector held off around the ramp (default) / left on (RAM only)\n");
+  con("  force [command]      next command runs its rail tests although no cell is detected (may reset)\n");
   con("  tone <hz> [l|r|lr]   play a tone until Enter (rail on)\n");
   con("  status               settings, wake cause, rail state\n");
   con("  reboot               restart\n");
@@ -208,6 +260,13 @@ static void printStatus() {
   con("  profile %s, board %s, vol %u %% (%.4f FS), LEDs %u, detents %u, rail %s\n", profileName(gSet.profile),
       boardName(gSet.board), gSet.volPct, toneAmp(gSet.volPct), expectedLedCount(), gSet.detents ? gSet.detents : 5,
       railIsOn() ? "ON" : "off");
+  uint32_t lo;
+  const uint32_t mv = vbatPeakMv(&lo);
+  con("  VBAT %lu-%lu mV (20 reads/200 ms)%s; ramp %lu ms @ %lu Hz, brownout %s; uptime %lu ms\n", (unsigned long)lo,
+      (unsigned long)mv,
+      railIsOn() ? " (rail on)" : cellMissing(mv) ? " = NO CELL (rail tests skipped unless `force`)" : "",
+      (unsigned long)gRailCfg.rampMs, (unsigned long)gRailCfg.pwmHz, gRailCfg.boHold ? "held" : "kept on",
+      (unsigned long)millis());
   con("  wake cause %d, reset reason %d, results stored %d, Wi-Fi creds %s\n", (int)esp_sleep_get_wakeup_cause(),
       (int)esp_reset_reason(), gRun.nResults, wifiHaveCreds() ? "set (hidden)" : "none");
 }
@@ -225,6 +284,7 @@ static void runGroup(uint8_t from, uint8_t to) {
 }
 
 static void manualTone(float hz, uint8_t mask) {
+  if (railBlocked()) return;
   railOn(true);
   audioSilenceMs(200);
   audioSetTone(hz, mask, toneAmp(gSet.volPct));
@@ -235,9 +295,33 @@ static void manualTone(float hz, uint8_t mask) {
   railOff();
 }
 
+static void handleCommand(const char *line);
+
+// 1.2.0: `force` arms the no-cell override for the NEXT command only;
+// `force <command>` arms it and runs that command.
 static void handleLine(const char *line) {
   char masked[160];
-  con("> %s\n", maskSecrets(line, masked, sizeof masked));
+  while (*line == ' ' || *line == '\t') line++;
+  bool forced = false;
+  if (!strncasecmp(line, "force", 5) && (line[5] == 0 || line[5] == ' ' || line[5] == '\t')) {
+    line += 5;
+    while (*line == ' ' || *line == '\t') line++;
+    forced = true;
+  }
+  con("> %s%s\n", forced ? (*line ? "force " : "force") : "", maskSecrets(line, masked, sizeof masked));
+  if (forced) {
+    gForce = true;
+    if (!*line) {
+      con("  force armed: the next command runs its rail tests even with no cell (they may reset the board)\n");
+      return;   // stays armed for the next line
+    }
+  }
+  sGuardWarned = false;
+  handleCommand(line);
+  gForce = false;
+}
+
+static void handleCommand(const char *line) {
   char tok[kMaxTokens][kTokLen];
   int n = tokenize(line, tok, kMaxTokens);
   if (n == 0) return;
@@ -280,9 +364,35 @@ static void handleLine(const char *line) {
     memset(tok, 0, sizeof tok);   // drop the password copy
     runOne(findTest("wifi_join"));
   } else if (!strcasecmp(c, "rail") && n > 1) {
-    if (!strcasecmp(tok[1], "on")) railOn(true);
-    else if (!strcasecmp(tok[1], "off")) railOff();
-    else con("  usage: rail on|off\n");
+    if (!strcasecmp(tok[1], "on")) {
+      long ms = 0;
+      if (n > 2 && (!parseInt(tok[2], &ms) || ms < 1 || ms > 10000)) { con("  usage: rail on [1-10000 ms]\n"); return; }
+      if (!railBlocked()) railOn(true, (uint32_t)ms);
+    } else if (!strcasecmp(tok[1], "off")) railOff();
+    else if (!strcasecmp(tok[1], "pulse") && n > 2) {
+      long us, cnt = 1, gap = 100;
+      if (!parseInt(tok[2], &us) || us < 1 || us > 100000 || (n > 3 && (!parseInt(tok[3], &cnt) || cnt < 1 || cnt > 1000)) ||
+          (n > 4 && (!parseInt(tok[4], &gap) || gap < 0 || gap > 10000))) {
+        con("  usage: rail pulse <1-100000 us> [count 1-1000] [gap 0-10000 ms]\n");
+        return;
+      }
+      if (!railBlocked()) railPulse((uint32_t)us, (uint32_t)cnt, (uint32_t)gap);
+    } else if (!strcasecmp(tok[1], "vcc") || !strcasecmp(tok[1], "vbat")) {
+      con("  not possible on this board: Q2 (VBAT->VBAT_SW) and Q3 (3V3->VCC_SW) share one gate net (Q1 collector,\n"
+          "  R2 10K to VBAT) driven by the one POWER_CTRL pin. Unplug modules to split the loads instead.\n");
+    }
+    else con("  usage: rail on [ms]|off|pulse <us> [count] [gap ms]\n");
+  } else if (!strcasecmp(c, "ramp") && n > 1 && parseInt(tok[1], &v) && v >= 0 && v <= 10000) {
+    gRailCfg.rampMs = (uint32_t)v;
+    con(v ? "  soft-start ramp %ld ms (RAM only; product default %lu)\n" : "  ramp %ld = HARD switch-on (default %lu)\n",
+        v, (unsigned long)kRailRampMsDefault);
+  } else if (!strcasecmp(c, "railhz") && n > 1 && parseInt(tok[1], &v) && v >= 100 && v <= 40000) {
+    gRailCfg.pwmHz = (uint32_t)v;
+    con("  ramp PWM %ld Hz (RAM only; product default %lu)\n", v, (unsigned long)kRailPwmHzDefault);
+  } else if (!strcasecmp(c, "bo") && n > 1 && (!strcasecmp(tok[1], "hold") || !strcasecmp(tok[1], "keep"))) {
+    gRailCfg.boHold = !strcasecmp(tok[1], "hold");
+    con(gRailCfg.boHold ? "  brownout detector held off from ramp start to +1500 ms after fully on (product)\n"
+                        : "  brownout detector left ON during the ramp (experiment)\n");
   } else if (!strcasecmp(c, "tone") && n > 1 && parseInt(tok[1], &v) && v >= 20 && v <= 20000) {
     uint8_t m = 3;
     if (n > 2) m = !strcasecmp(tok[2], "l") ? 1 : !strcasecmp(tok[2], "r") ? 2 : 3;
@@ -293,6 +403,7 @@ static void handleLine(const char *line) {
   else {
     static const char *const kUsage[][2] = {
         {"vol", "vol <0-100>"},          {"detents", "detents <1-30>"},
+        {"ramp", "ramp <0-10000 ms>"},   {"railhz", "railhz <100-40000>"}, {"bo", "bo hold|keep"},
         {"tone", "tone <20-20000> [l|r|lr]"}, {"profile", "profile tl|tc"}, {"board", "board v3|v4|v4.1|v4.2|v4.3|v4.4"},
     };
     // (`rail`, `wifi` and `leds` alone are tests: the rail test / the Wi-Fi scan / the LED test.)
@@ -325,6 +436,8 @@ void setup() {
     runAll();
   } else {
     gRun.mode = RUN_NONE;
+    const uint32_t mv = vbatPeakMv();
+    if (cellMissing(mv)) noCellWarning(mv);
     con("Type `help` for the command list, `all` to test everything.\n");
   }
 }

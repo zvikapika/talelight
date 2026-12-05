@@ -49,9 +49,19 @@ Verdict evalTouch(float untouchedMean, float untouchedStd, float touchedMean, in
 //   500..2999     FAIL  cell below 3.0 V (or a bad reading)
 //   3000..3299    WARN  low cell
 //   3300..4250    PASS
-//   4251..4500    WARN  charging, or USB with no cell (charger output)
-//   > 4500        FAIL  over-range
+//   4251..4350    WARN  charging (cell at the charger's CV voltage)
+//   4351..5300    SKIP  no cell: the D32's charger output alone (1.2.0;
+//                       was WARN up to 4.5 V / FAIL "over range" above)
+//   > 5300        FAIL  over-range (divider fault)
 Verdict evalBattery(uint32_t mv);
+
+// 1.2.0 no-cell guard: VBAT (rail off) above this = no 18650 cell, only the
+// D32's USB charger output (measured 4756 mV on a v4.2 board). Switching the
+// rail then drops the board's USB serial link (bench, 1.2.0), so the rail
+// tests are skipped unless the operator types `force`.
+static const uint32_t kNoCellMv = 4350;
+static const uint32_t kVbatMaxMv = 5300;
+bool cellMissing(uint32_t mv);
 
 // RTC slow-clock calibration value (rtc_clk_cal(): microseconds per slow
 // clock cycle, Q13.19) -> Hz and ppm vs 32768 Hz.

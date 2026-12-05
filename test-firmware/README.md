@@ -9,9 +9,9 @@ This is a **separate PlatformIO project**. It has no publish hook, no OTA and no
 
 Every pin comes from one header, [`include/board_pins.h`](include/board_pins.h). The header also has notes for each board revision.
 
-> **Status:** the firmware builds and the 16 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l`.
+> **Status:** the firmware builds and the 17 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l` (up to 1.1.0: since 1.2.0 the boot-time VBAT read of the no-cell guard hangs in QEMU, which has no SAR ADC, so the QEMU smoke test needs 1.1.0 or a build without that read).
 >
-> It has been run on an AudioApp 4.2 board, the board of the TaleLight build. QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so the QEMU smoke test covers only the console and the FAIL/SKIP paths (the `leds` test stops after its first strip frame there: QEMU does not complete the I2S1 DMA). The 1.1.0 LED patterns and verdicts are covered by the host tests, not yet by a run on a board. The sample output below shows the format.
+> It has been run on an AudioApp 4.2 board, the board of the TaleLight build (1.2.0: the no-cell guard, `force` and the rail experiment knobs, with no cell; see [Rail soft start](#rail-soft-start-120)). QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so the QEMU smoke test covers only the console and the FAIL/SKIP paths (the `leds` test stops after its first strip frame there: QEMU does not complete the I2S1 DMA). The 1.1.0 LED patterns and verdicts are covered by the host tests, not yet by a run on a board. The sample output below shows the format.
 
 ## Prerequisites
 
@@ -26,7 +26,7 @@ Every pin comes from one header, [`include/board_pins.h`](include/board_pins.h).
   - the TTP223 module on J10 (signal on pin 3), powered from **J22** (always-on 3V3, v4.1+) for the deep-sleep wake test;
   - the knob/encoder on J9.
   - v4.2+: bridge **JP3** (`BTN39 UP`) for the knob button. A TTP223 needs no jumper (or JP2 `SW34 DN`).
-- A cell in the holder, or USB only. With no cell, the battery test reports the charger voltage (WARN).
+- A cell in the holder, or USB only. With no cell (VBAT above 4.35 V, the D32's charger output) the battery test reports `SKIP no cell`, and every test that switches the rail is skipped (see [No cell: the guard](#no-cell-the-guard-120)).
 
 ## Build and flash
 
@@ -45,7 +45,7 @@ pio device monitor           # 115200 baud
 | `soundapp-hwtest-<ver>-factory.bin` | `esptool.py --chip esp32 --port <port> --baud 460800 write_flash 0x0 soundapp-hwtest-<ver>-factory.bin` | **erased** (the image is one block from 0x0, padded with 0xFF). Use it on fresh boards only. |
 | `soundapp-hwtest-<ver>/` (bootloader, partitions, boot_app0, firmware) | `./flash-parts.sh <port>` (writes 0x1000 / 0x8000 / 0xe000 / 0x10000) | kept |
 
-- `SHA256SUMS-<ver>` holds the checksums. The 1.1.0 images are also attached to this repo's v1.2 release.
+- `SHA256SUMS-<ver>` holds the checksums. The 1.2.1 images are also attached to this repo's v1.3 release.
 - `scripts/make_release.sh` rebuilds all of these from a clean link.
 
 ### Partition table
@@ -82,7 +82,12 @@ Commands are typed at 115200 baud and end with Enter (CR or LF). Every test prin
 | `leds <n>` | expected strip length, 1-64 (saved). `leds 0` = not set (the default): the LED test drives 64, the most any product has. `leds` alone runs the LED test. |
 | `detents <n>` | encoder clicks to turn each way (saved; default 5) |
 | `wifi <ssid> [pass]` | keeps the credentials in RAM only, then runs `wifi_join`. Put an SSID with spaces in quotes. The password is never printed back (the echo shows `****`). |
-| `rail on\|off` | POWER_CTRL by hand (on = soft start + I2S silence) |
+| `rail on [ms]\|off` | POWER_CTRL by hand (on = soft start + I2S silence). `rail on 500` uses a 500 ms ramp for this switch-on only. |
+| `rail pulse <us> [n] [gap ms]` | 1.2.1: `n` single on-pulses of `us` µs (no ramp), `gap` ms apart, then the rail is off again. It tells a short from a load (see [Rail soft start](#rail-soft-start-120)). `rail vcc` / `rail vbat` only explain why the two rails can't be switched apart on these boards. |
+| `ramp <ms>` | soft-start ramp for the session (default 150, TaleLight's; `ramp 0` = hard switch-on). RAM only. |
+| `railhz <hz>` | ramp PWM frequency (default 20000). RAM only. |
+| `bo hold\|keep` | brownout detector held off around the ramp (default, as the products) or left on. RAM only. |
+| `force [command]` | the next command (or the one given) runs its rail tests although no cell is detected. The USB serial link drops for ~0.3 s at each rail switch-on. |
 | `tone <hz> [l\|r\|lr]` | plays a tone until Enter |
 | `status`, `reboot` | the settings and the wake/reset cause; a restart |
 
@@ -95,10 +100,10 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | Test | H | Profile | What it checks | PASS when |
 |---|---|---|---|---|
 | `chip` | | both | model, revision, cores, flash size/speed, MAC, heap, ADC eFuse calibration, PSRAM | ESP32, ≥ 4 MB flash, heap > 100 KB. PSRAM found = WARN, because the D32 has none. |
-| `battery` | | both | VBAT on GPIO35 with the rail off: legacy ADC1 + `esp_adc_cal`, x2 for the divider, as TalkieClockie 1.9.76 does | 3300-4250 mV. 3000-3299 = WARN (low cell). 4251-4500 = WARN (charging, or USB with no cell). < 3000 or > 4500 = FAIL. USB 5V is not wired to any GPIO, so it isn't sensed. |
+| `battery` | | both | VBAT on GPIO35 with the rail off: legacy ADC1 + `esp_adc_cal`, x2 for the divider, as TalkieClockie 1.9.76 does | 3300-4250 mV. 3000-3299 = WARN (low cell). 4251-4350 = WARN (charging). 4351-5300 = SKIP `no cell` (the D32's charger output alone; judged on the highest of 20 reads, because that output is not steady). < 3000 or > 5300 = FAIL. USB 5V is not wired to any GPIO, so it isn't sensed. |
 | `xtal` | | both | 32.768 kHz Y1: enable it, probe it with `rtc_clk_cal()` (a real measurement against the 40 MHz XTAL) for up to 3 s, then calibrate it over 1024 cycles. The RTC slow clock is **not** switched (touch timing), and the oscillator is turned off again. | It locks within 3 s. More than ±100 ppm off = WARN. |
 | `i2c` | | both | SDA21/SCL14 idle levels before the bus starts (the pull-ups are on the always-on 3V3), then a scan of 0x01-0x7E with the rail on | Both lines HIGH, and (TaleLight) OLED 0x3C present. TalkieClockie expects no device. |
-| `rail` | H (partly) | both | Soft start (150 ms 20 kHz ramp, brownout detector held off). Auto: OLED 0x3C answers with the rail on and not with it off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | The OLED follows the rail, or the operator confirms both LED states. The OLED answering with the rail off too = WARN (back-powered through the pull-ups). |
+| `rail` | H (partly) | both | Soft start (TaleLight's sequence: I2S pins undriven, 150 ms 20 kHz ramp, brownout detector held off). Auto: OLED 0x3C answers with the rail on and not with it off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | The OLED follows the rail, or the operator confirms both LED states. The OLED answering with the rail off too = WARN (back-powered through the pull-ups). |
 | `sd` | | TaleLight | SPI SD (CLK25 MISO36 MOSI22 CS23, 4 MHz): mount, type, card/FS size, write 1 MiB, read and verify it, time both, delete | All steps OK. No card = FAIL (there is no card-detect line). Too full = WARN. |
 | `spiffs` | | TalkieClockie | mount; if that fails and the partition is completely erased (a fresh board), format it first. Then size and use; write, verify and delete 64 KB. | All steps OK. A partition that holds data but does not mount = FAIL, and it is left untouched. |
 | `wifi` | | both | a scan: count, the 8 strongest, the best RSSI | ≥ 1 network, best > -80 dBm (else WARN) |
@@ -135,6 +140,82 @@ Since 1.1.0 the test drives **64 LEDs** unless `leds n` sets the count (the defa
 
 Use `leds 13` (TaleLight) or `leds 8` (TalkieClockie) to have the count checked; `leds 0` goes back to 64. A dark or wrong-coloured LED in step 1 or 2, or the dots stopping part-way along the strip, points to the first bad LED or the joint just before it.
 
+### No cell: the guard (1.2.0)
+
+With no 18650 cell, VBAT is only the D32's USB charger output. It is not steady: 4.15-5.2 V within 200 ms on the v4.2 bench board. A cell never reads above ~4.25 V. So the firmware takes the **highest of 20 reads over ~200 ms**, and above **4.35 V** it treats the board as having no cell:
+
+- At boot it prints: `!! No 18650 cell detected (VBAT 5.17 V = USB charger only). Rail tests would drop the USB serial link (the D32's USB chip resets): skipping them. Insert a charged cell, or type `force` to run them anyway.`
+- Before each test that switches the rail, it checks again. Those tests are `i2c`, `rail`, `sd`, `oled`, `leds`, the audio tests `tone_l` to `clicks`, `touch` and `din`, plus the `rail on` and `tone` commands. With no cell each one records **SKIP** `no cell (USB only): rail test skipped; `force` runs it`. That is not a FAIL, so an `all` with no cell can still end `NO FAILURES`.
+- `battery` reports `SKIP no cell: 5130 mV = USB charger output only` instead of the old `over range` FAIL.
+- `force` arms the override for the next command only (`force` then `all`, or `force i2c` in one line). The tests then run, but the USB link drops for ~0.3 s at each rail switch-on (see below). A monitor that exits on the disconnect must be reopened, and reopening resets the board.
+
+### Rail soft start (1.2.0)
+
+The test firmware's switch-on, compared step by step with the products:
+
+| Step | TaleLight 3.7.44-3.7.59 (`rail_seq.cpp`) | TalkieClockie 1.9.86 / 1.9.90 | test firmware ≤ 1.1.0 | test firmware 1.2.0 |
+|---|---|---|---|---|
+| I2S before the ramp | driver stopped if installed | driver never installed outside a play; **pins set to INPUT** before the ramp | driver stopped | driver stopped **and pins set to INPUT** (also after every rail-off) |
+| PWM | LEDC 20 kHz, 10 bit | same (rail_seq copied unchanged) | same | same; `railhz` for experiments |
+| Ramp | 150 ms, 75 steps (2 ms) | 150 ms (1.9.86) → **75 ms**, 75 steps (1 ms) (1.9.90) | 150 ms, 75 steps | 150 ms, 75 steps; `ramp <ms>` / `rail on <ms>` (≥ 75 steps, ≤ 1 per 2 PWM periods) |
+| Brownout detector | off from the ramp start to +1500 ms after fully on (deadline only extends) | same | same, simple timer | same, with TaleLight's deadline semantics; `bo keep` leaves it on |
+| After fully on | I2S silence at once; first LED frame at +20 ms | first LED frame at +20 ms; I2S at the first play | I2S silence at once; +20 ms fixed delay | I2S silence at once; first LED frame at +20 ms after fully on (the I2S install counts in it) |
+
+#### Experiment: no cell, AudioApp 4.2 board (2026-12-05)
+
+`force rail on <ms>` on the v4.2 bench board (D32 + CH340, plug-in DAC and amp modules, OLED, 13 LEDs), USB only, no cell. The console was opened without toggling DTR/RTS, so the open itself did not reset the board. Survival was judged by `status` afterwards: uptime still counting and reset reason unchanged = the ESP32 did not reset.
+
+| Ramp | PWM | Brownout | USB serial (CH340) | ESP32 | Rail after | VBAT, rail on |
+|---|---|---|---|---|---|---|
+| hard (`ramp 0`) | - | held | **dropped**, back in ~0.3 s | kept running | ON | 4.154-4.268 V |
+| 75 ms | 20 kHz | held | **dropped**, back in ~0.3 s | kept running | ON | 4.162-4.262 V |
+| 150 ms | 20 kHz | held | **dropped**, back in ~0.3 s | kept running | ON | 4.166-4.268 V |
+| 150 ms | 20 kHz | **kept on** | **dropped**, back in ~0.3 s | kept running (no brownout reset) | ON | 4.154-4.266 V |
+| 500 ms | 20 kHz | held | **dropped**, back in ~0.3 s | kept running | ON | 4.152-4.268 V |
+| 1000 ms | 20 kHz | held | **dropped**, back in ~0.3 s | kept running | ON | 4.160-4.264 V |
+| 2000 ms | 20 kHz | held | **dropped**, back in ~0.3 s | kept running | ON | 4.158-4.268 V |
+| 2000 ms | 1 kHz | held | **dropped**, back in ~0.3 s | kept running | ON | 4.156-4.260 V |
+| 2000 ms | 200 Hz | held | **dropped** ~0.1 s after the ramp started, back in ~0.75 s | kept running | ON | 4.152-4.266 V |
+| `force i2c` (150 ms) | 20 kHz | held | dropped, back in ~0.2 s | kept running | test PASS (OLED 0x3C found) | - |
+
+What this shows:
+
+- **No ramp keeps the USB link up without a cell.** The drop comes at the start of the ramp, at every length and frequency. A longer or slower ramp is not the knob.
+- **The ESP32 does not reset.** Only the D32's USB-serial chip drops off the bus and comes back. The `rst:0x1 POWERON_RESET` seen in earlier tests came from reopening the port: a pyserial open with `dtr=False, rts=False` still produced `rst:0x1` on this board (checked the same day). Use a no-reset open to watch a rail switch-on: `scripts/hwt_console.py <port> <log> "status@2" "force rail on 150@5" "status@2"` (O_NONBLOCK, DTR/RTS cleared before the line is configured; it logs port drops and boot banners).
+- A likely mechanism (not measured): with no cell, connecting C4 1000 µF pulls VBAT down at the first pulse. R2 (the shared gate pull-up of Q2/Q3) goes to VBAT, so Q3 (source on 3V3) is then held fully on whatever the PWM does, and the DAC module's capacitance on VCC_SW loads the D32's 3V3 at once.
+- The products always run with a cell, so this does not show whether 150 ms (TaleLight) or 75 ms (TalkieClockie) is better. That needs the same run with a cell in.
+
+#### Same board WITH a cell (2026-12-05, 1.2.0)
+
+An 18650 was fitted at ~3.9 V (VBAT 4.11-4.13 V while charging). `rail on` (150 ms, 20 kHz) and `i2c`: the USB link **still dropped** within ~0.5 s and came back ~0.3 s later, and the ESP32 **still did not reset**: uptime ran on (194 → 201 → 210 s), the reset reason stayed 1, the rail stayed on, and `i2c` passed with the OLED at 0x3C. C4 had also been removed (1000 µF) earlier, and that did not stop it either. So it is neither the no-cell case nor C4 inrush.
+
+Why the CH340 and not the ESP32 (from the v4.2 netlist + the LOLIN D32 schematic):
+
+- **Q3 switches the D32's own 3V3** (VCC net = J14-1, the ME6211 output) onto **VCC_SW**: the DAC module (J21/U2), the OLED header (J6), SD (J7), J8-J11, J20 and C1. On the LOLIN D32 the **CH340C runs from that same 3V3** (its VCC and V3 are tied to the ME6211 output). Whatever charge VCC_SW needs at switch-on comes straight off the CH340's supply.
+- **Q2 and Q3 share one gate net** (Q1 collector, R2 10K to VBAT), so firmware cannot switch VCC_SW and VBAT_SW apart (`rail vcc` / `rail vbat` only print this). C4, the amp module and the LEDs are all on VBAT_SW, so they don't touch the 3V3.
+- **The PWM ramp does not limit that current.** Turn-off is R2 charging both gates (tens of µs), so every 50 µs PWM period is a hard turn-on. That matches "every ramp length and frequency drops the link".
+- TalkieClockie's bench note says the same v4.2 board stopped resetting with **only the DAC module removed**. The DAC module sits on VCC_SW.
+- The ESP32 survives because the dip is short. The brownout detector is held off, and it also survived with `bo keep`, so the dip stays above the detector's level (or is shorter than its filter), while the CH340's own reset trips. That is an inference: nothing was measured with a scope.
+
+`rail pulse <us> [count] [gap ms]` (1.2.1) gives single on-pulses with no ramp, so the bench run can tell a short from a load:
+
+- **A short on VCC_SW** drops the link at every width. Also, with the rail held on, the 3V3 would sag and the ESP32 would brown out. That did NOT happen: with the rail on, VBAT, the OLED and the console were all normal. So a hard short is unlikely.
+- **Capacitive inrush** drops the link only above some width (or above some pulse count). Use it to find that threshold.
+
+#### Bench checklist
+
+Power off: unplug USB and take the cell out. Then measure with a multimeter, resistance range, black probe on GND. Use TP/header pins: VCC_SW = J10-2 or J20-1, VBAT_SW = J5-2 (strip +), 3V3 (VCC) = J22-1.
+
+1. **VCC_SW → GND, all modules plugged in.** The reading should climb as the caps charge and settle at hundreds of Ω or more (DAC module LDOs + OLED + pull-ups). **< 10 Ω and steady = short.** These are expected values, not measured on this board: take the reading, and compare it with step 2.
+2. **VCC_SW → GND with the DAC module, OLED and SD card unplugged.** Only C1 100 nF and the R3-R7 pull-ups remain (they go to signal pins, not to GND), so expect **open / MΩ** after a brief climb. Anything low here = a board fault (solder bridge on J20/J21/J7, or Q3 fitted wrong).
+3. **VBAT_SW → GND, amp module and strip unplugged.** C4 is out, so expect **open / MΩ**. With the amp module: a slow climb to kΩ-MΩ.
+4. **3V3 (J22-1) → VCC_SW (J10-2) with the rail off:** must NOT read near 0 Ω. Near 0 means Q3 is shorted or fitted rotated (it would then always be on, and the OLED would answer with the rail off: the `rail` test reports that as WARN).
+5. **Orientation:** Q2/Q3 are AO3401A and Q4 is DMP2035U, all SOT-23 with pin 1 = G, 2 = S, 3 = D. Check that the marking reads the same way as on the silkscreen and Q2 (Q4 is rotated 180° like Q2). Diode test: from D (+) to S (−) the body diode is open; from S (+) to D (−) it reads 0.5-0.7 V.
+6. **Power on and bisect, with the console driven over serial:** run `rail on`, then `rail off`, with **one module removed at a time** in this order: DAC module (J21), OLED, SD card, TTP223 on J10, the amp module, the LED strip. Write down which removal keeps the USB link up. Expected: the DAC module.
+7. **Pulse threshold** (all modules in): `rail pulse 1`, `rail pulse 5`, `rail pulse 20`, `rail pulse 100`, `rail pulse 500`, `rail pulse 2000`, then `rail pulse 5 20 1` (20 short pulses 1 ms apart). Note the first command that drops the link.
+
+Watch the console with `scripts/hwt_console.py`. A normal serial monitor reopens the port after the drop, and the reopen resets the board, which looks like a rail reset but isn't.
+
 ### Not covered (no way to measure it from the MCU)
 
 - USB 5V presence: /5V has no GPIO.
@@ -159,7 +240,7 @@ See the end of [`include/board_pins.h`](include/board_pins.h). In short:
 ## Sample output (format)
 
 ```
-soundapp hardware test firmware 1.1.0 (built Dec  3 2026 23:40:00)
+soundapp hardware test firmware 1.2.0 (built Dec  3 2026 23:40:00)
 profile talelight, board v4.2 -- wake cause 0, reset reason 1
 Type `help` for the command list, `all` to test everything.
 > all
@@ -181,14 +262,14 @@ Type `help` for the command list, `all` to test everything.
 == sleep_timer: deep sleep 5 s, timer wake
   ... deep sleep now (timer 5 s). Keep the monitor open.
 
-soundapp hardware test firmware 1.1.0 (...)
+soundapp hardware test firmware 1.2.0 (...)
 profile talelight, board v4.2 -- wake cause 4, reset reason 8
 
 == sleep_timer (after wake): cause timer, slept 5xxx ms
   => PASS  wake timer after 5xxx ms (5000 armed)
 continuing `all` at test 26/28
 ...
-SUMMARY  profile talelight, board v4.2, fw 1.1.0
+SUMMARY  profile talelight, board v4.2, fw 1.2.0
 +--------------+------+----------------------------------------------------------+
 | test         | res  | measured                                                 |
 +--------------+------+----------------------------------------------------------+
