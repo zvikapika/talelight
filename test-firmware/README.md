@@ -133,7 +133,7 @@ Since 1.1.0 the test drives **64 LEDs** unless `leds n` sets the count (the defa
 | 3 count | 1-4 white, **5 green**, 6-9 white, **10 green**, 11-13 white: two greens = 10, plus 3 = **13**. No red: the red last LED would be LED 64. | the same, but LED 13 is **red**: the strip ends where it should |
 | verdict | `PASS colours ok, dots ok; 13 LEDs (no leds N set)` | 13 → PASS; 12 (a dead last LED) → FAIL |
 
-Use `leds 13` (TaleLight) or `leds 8` (TalkieClockie) to have the count checked; `leds 0` goes back to 64. A dark or wrong-coloured LED in step 1 or 2, or the dots stopping part-way along the strip, points to that LED or the joint before it.
+Use `leds 13` (TaleLight) or `leds 8` (TalkieClockie) to have the count checked; `leds 0` goes back to 64. A dark or wrong-coloured LED in step 1 or 2, or the dots stopping part-way along the strip, points to the first bad LED or the joint just before it.
 
 ### Not covered (no way to measure it from the MCU)
 
