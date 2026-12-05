@@ -67,8 +67,9 @@ cd firmware && pio run -e esp32dev -t upload
 
 Releases: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has the print bundle, the AudioApp 4.2
 PCB order files and the prebuilt test firmware 1.1.0 (v1.1 had test firmware 1.0.2).
-[v1.3](https://github.com/zvikapika/talelight/releases/tag/v1.3) (current) adds only the test firmware 1.2.1; take the
-print bundle and PCB files from v1.2. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.2/v1.3.
+[v1.3](https://github.com/zvikapika/talelight/releases/tag/v1.3) added only the test firmware 1.2.1, and
+[v1.4](https://github.com/zvikapika/talelight/releases/tag/v1.4) (current) only the test firmware 1.2.2; take the
+print bundle and PCB files from v1.2. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.2-v1.4.
 
 ## Status, at the time of writing (December 2026)
 

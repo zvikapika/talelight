@@ -51,11 +51,12 @@ void report(hwt::Status s, const char *fmt, ...) __attribute__((format(printf, 2
 extern bool gAutoOnly;   // `all auto`: no operator present
 
 // ── Rail (hw_rail.cpp) ──────────────────────────────────────────────────────
-// Soft start like TaleLight 3.7.44-3.7.59: I2S pins undriven, 150 ms 20 kHz
-// PWM ramp (75 steps), brownout detector held off for ramp + 1.5 s after
+// Soft start like TalkieClockie 1.9.90 (1.2.2): I2S pins undriven, 75 ms
+// 20 kHz PWM ramp (75 steps x 1 ms; TaleLight: 150 ms), brownout detector
+// held off for ramp + 1.5 s after
 // fully on, then (i2sSilence) I2S zeros started at once, first LED frame at
 // +20 ms. rampMs 0 = gRailCfg.rampMs.
-static const uint32_t kRailRampMsDefault = 150;     // TaleLight RAIL_ON_RAMP_MS
+static const uint32_t kRailRampMsDefault = 75;      // TalkieClockie 1.9.90 RAIL_ON_RAMP_MS (<= 1.2.1: 150)
 static const uint32_t kRailPwmHzDefault = 20000;    // RAIL_PWM_FREQ_HZ
 struct RailCfg {        // 1.2.0 experiment knobs, RAM only (a reset restores the defaults)
   uint32_t rampMs;      // `ramp <ms>` (0 = hard switch)

@@ -1,11 +1,12 @@
 // POWER_CTRL (GPIO27) rail switching, modelled on TaleLight-nextgen 3.7.44
 // (rail_power.cpp / rail_seq.cpp / brownout_guard.cpp), reduced to what a
 // bench test needs. 1.2.0: compared step by step with TaleLight 3.7.59 and
-// TalkieClockie 1.9.86 / 1.9.90 (README "Rail soft start"); the default is
-// TaleLight's sequence unchanged:
+// TalkieClockie 1.9.86 / 1.9.90 (README "Rail soft start"). The default
+// (1.2.2) is TalkieClockie 1.9.90's sequence = TaleLight's with a 75 ms ramp
+// (up to 1.2.1: TaleLight's 150 ms):
 //   I2S driver stopped + I2S pins undriven (TalkieClockie 1.9.86)
 //   -> brownout detector off for ramp + 1500 ms
-//   -> LEDC 20 kHz, 10 bit, duty 0 -> 1023 in 75 steps over 150 ms
+//   -> LEDC 20 kHz, 10 bit, duty 0 -> 1023 in 75 steps over 75 ms (1 ms/step)
 //   -> GPIO latch HIGH, LEDC detached, plain OUTPUT HIGH
 //   -> brownout hold restarted: 1500 ms from "fully on"
 //   -> I2S silence (when asked) at once, first LED frame 20 ms after fully on.

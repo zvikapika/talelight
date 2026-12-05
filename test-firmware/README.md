@@ -45,7 +45,7 @@ pio device monitor           # 115200 baud
 | `soundapp-hwtest-<ver>-factory.bin` | `esptool.py --chip esp32 --port <port> --baud 460800 write_flash 0x0 soundapp-hwtest-<ver>-factory.bin` | **erased** (the image is one block from 0x0, padded with 0xFF). Use it on fresh boards only. |
 | `soundapp-hwtest-<ver>/` (bootloader, partitions, boot_app0, firmware) | `./flash-parts.sh <port>` (writes 0x1000 / 0x8000 / 0xe000 / 0x10000) | kept |
 
-- `SHA256SUMS-<ver>` holds the checksums. The 1.2.1 images are also attached to this repo's v1.3 release.
+- `SHA256SUMS-<ver>` holds the checksums. The 1.2.2 images are also attached to this repo's v1.4 release.
 - `scripts/make_release.sh` rebuilds all of these from a clean link.
 
 ### Partition table
@@ -84,7 +84,7 @@ Commands are typed at 115200 baud and end with Enter (CR or LF). Every test prin
 | `wifi <ssid> [pass]` | keeps the credentials in RAM only, then runs `wifi_join`. Put an SSID with spaces in quotes. The password is never printed back (the echo shows `****`). |
 | `rail on [ms]\|off` | POWER_CTRL by hand (on = soft start + I2S silence). `rail on 500` uses a 500 ms ramp for this switch-on only. |
 | `rail pulse <us> [n] [gap ms]` | 1.2.1: `n` single on-pulses of `us` µs (no ramp), `gap` ms apart, then the rail is off again. It tells a short from a load (see [Rail soft start](#rail-soft-start-120)). `rail vcc` / `rail vbat` only explain why the two rails can't be switched apart on these boards. |
-| `ramp <ms>` | soft-start ramp for the session (default 150, TaleLight's; `ramp 0` = hard switch-on). RAM only. |
+| `ramp <ms>` | soft-start ramp for the session (default 75 since 1.2.2, TalkieClockie 1.9.90's; TaleLight uses 150; `ramp 0` = hard switch-on). RAM only: a reset or deep-sleep wake goes back to 75. `status` shows the ramp in use. |
 | `railhz <hz>` | ramp PWM frequency (default 20000). RAM only. |
 | `bo hold\|keep` | brownout detector held off around the ramp (default, as the products) or left on. RAM only. |
 | `force [command]` | the next command (or the one given) runs its rail tests although no cell is detected. The USB serial link drops for ~0.3 s at each rail switch-on. |
@@ -103,7 +103,7 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `battery` | | both | VBAT on GPIO35 with the rail off: legacy ADC1 + `esp_adc_cal`, x2 for the divider, as TalkieClockie 1.9.76 does | 3300-4250 mV. 3000-3299 = WARN (low cell). 4251-4350 = WARN (charging). 4351-5300 = SKIP `no cell` (the D32's charger output alone; judged on the highest of 20 reads, because that output is not steady). < 3000 or > 5300 = FAIL. USB 5V is not wired to any GPIO, so it isn't sensed. |
 | `xtal` | | both | 32.768 kHz Y1: enable it, probe it with `rtc_clk_cal()` (a real measurement against the 40 MHz XTAL) for up to 3 s, then calibrate it over 1024 cycles. The RTC slow clock is **not** switched (touch timing), and the oscillator is turned off again. | It locks within 3 s. More than ±100 ppm off = WARN. |
 | `i2c` | | both | SDA21/SCL14 idle levels before the bus starts (the pull-ups are on the always-on 3V3), then a scan of 0x01-0x7E with the rail on | Both lines HIGH, and (TaleLight) OLED 0x3C present. TalkieClockie expects no device. |
-| `rail` | H (partly) | both | Soft start (TaleLight's sequence: I2S pins undriven, 150 ms 20 kHz ramp, brownout detector held off). Auto: OLED 0x3C answers with the rail on and not with it off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | The OLED follows the rail, or the operator confirms both LED states. The OLED answering with the rail off too = WARN (back-powered through the pull-ups). |
+| `rail` | H (partly) | both | Soft start (TalkieClockie 1.9.90's sequence: I2S pins undriven, 75 ms 20 kHz ramp, brownout detector held off; every test that switches the rail uses it). Auto: OLED 0x3C answers with the rail on and not with it off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | The OLED follows the rail, or the operator confirms both LED states. The OLED answering with the rail off too = WARN (back-powered through the pull-ups). |
 | `sd` | | TaleLight | SPI SD (CLK25 MISO36 MOSI22 CS23, 4 MHz): mount, type, card/FS size, write 1 MiB, read and verify it, time both, delete | All steps OK. No card = FAIL (there is no card-detect line). Too full = WARN. |
 | `spiffs` | | TalkieClockie | mount; if that fails and the partition is completely erased (a fresh board), format it first. Then size and use; write, verify and delete 64 KB. | All steps OK. A partition that holds data but does not mount = FAIL, and it is left untouched. |
 | `wifi` | | both | a scan: count, the 8 strongest, the best RSSI | ≥ 1 network, best > -80 dBm (else WARN) |
@@ -114,7 +114,7 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `sweep` | H | both | 100 Hz → 8 kHz exponential sweep in 5 s, repeating | smooth, no rattle or dropouts |
 | `hiss` | H | both | I2S running with all-zero samples (DAC and amp un-muted) | the operator hears **no** hiss/hum (y = FAIL). On a board with the plug-in PAM8403 module (v3, v4-v4.2), a hiss that stays while the DAC is silent is most often a faulty amp module: swap in another one. |
 | `volume` | H | both | 1 kHz at 10/25/50/75/100 % of the product's max gain: TaleLight 0.1066, TalkieClockie 0.1333 of full scale | five rising steps, no distortion |
-| `clicks` | H | both | 3 rail on/off cycles with **A**, the product sequence of TaleLight 3.7.44: ramp, I2S silence started as soon as the rail is fully on (~150 ms after POWER_CTRL rises), then 50 ms zeros → I2S off → 40 ms → POWER_CTRL LOW 5 ms → released. Then 3 cycles with **B**, no sequencing (I2S 500 ms late, rail released while I2S clocks), as a reference. | **A** is click-free. On v4.3+ a click in A = FAIL; before v4.3 (no mute network) a click is expected (INFO). B is recorded for information. |
+| `clicks` | H | both | 3 rail on/off cycles with **A**, the product sequence of TaleLight 3.7.44: ramp, I2S silence started as soon as the rail is fully on (one ramp, 75 ms by default, after POWER_CTRL rises), then 50 ms zeros → I2S off → 40 ms → POWER_CTRL LOW 5 ms → released. Then 3 cycles with **B**, no sequencing (I2S 500 ms late, rail released while I2S clocks), as a reference. | **A** is click-free. On v4.3+ a click in A = FAIL; before v4.3 (no mute network) a click is expected (INFO). B is recorded for information. |
 | `encoder` | H | TaleLight | Gray-code ISR on ENC_A18/ENC_B19 (TaleLight's table). The operator turns N clicks CW and then CCW; each phase ends 1.5 s after the knob stops. | both directions = N detents (4 counts each), CW positive. CW negative = WARN (A/B swapped vs the firmware). A partial detent = WARN. |
 | `knob` | H | TaleLight | GPIO39, active LOW, external pull-up: idle level and floating check, then one press + release | idle HIGH and stable, press + release seen. Floating/LOW at idle = FAIL (v4.2+: JP3). |
 | `back` / `confirm` | H | TaleLight | GPIO5 / GPIO26, INPUT_PULLUP, active LOW | same as `knob`. SKIP on v3 (those pins aren't connected). |
@@ -153,13 +153,13 @@ With no 18650 cell, VBAT is only the D32's USB charger output. It is not steady:
 
 The test firmware's switch-on, compared step by step with the products:
 
-| Step | TaleLight 3.7.44-3.7.59 (`rail_seq.cpp`) | TalkieClockie 1.9.86 / 1.9.90 | test firmware ≤ 1.1.0 | test firmware 1.2.0 |
-|---|---|---|---|---|
-| I2S before the ramp | driver stopped if installed | driver never installed outside a play; **pins set to INPUT** before the ramp | driver stopped | driver stopped **and pins set to INPUT** (also after every rail-off) |
-| PWM | LEDC 20 kHz, 10 bit | same (rail_seq copied unchanged) | same | same; `railhz` for experiments |
-| Ramp | 150 ms, 75 steps (2 ms) | 150 ms (1.9.86) → **75 ms**, 75 steps (1 ms) (1.9.90) | 150 ms, 75 steps | 150 ms, 75 steps; `ramp <ms>` / `rail on <ms>` (≥ 75 steps, ≤ 1 per 2 PWM periods) |
-| Brownout detector | off from the ramp start to +1500 ms after fully on (deadline only extends) | same | same, simple timer | same, with TaleLight's deadline semantics; `bo keep` leaves it on |
-| After fully on | I2S silence at once; first LED frame at +20 ms | first LED frame at +20 ms; I2S at the first play | I2S silence at once; +20 ms fixed delay | I2S silence at once; first LED frame at +20 ms after fully on (the I2S install counts in it) |
+| Step | TaleLight 3.7.44-3.7.59 (`rail_seq.cpp`) | TalkieClockie 1.9.86 / 1.9.90 | test firmware ≤ 1.1.0 | test firmware 1.2.0 / 1.2.1 | test firmware 1.2.2 |
+|---|---|---|---|---|---|
+| I2S before the ramp | driver stopped if installed | driver never installed outside a play; **pins set to INPUT** before the ramp | driver stopped | driver stopped **and pins set to INPUT** (also after every rail-off) | same as 1.2.0 |
+| PWM | LEDC 20 kHz, 10 bit | same (rail_seq copied unchanged) | same | same; `railhz` for experiments | same |
+| Ramp | 150 ms, 75 steps (2 ms) | 150 ms (1.9.86) → **75 ms**, 75 steps (1 ms) (1.9.90) | 150 ms, 75 steps | 150 ms, 75 steps; `ramp <ms>` / `rail on <ms>` (≥ 75 steps, ≤ 1 per 2 PWM periods) | **75 ms, 75 steps (1 ms)** = TalkieClockie 1.9.90; `ramp <ms>` / `rail on <ms>` still override |
+| Brownout detector | off from the ramp start to +1500 ms after fully on (deadline only extends) | same | same, simple timer | same, with TaleLight's deadline semantics; `bo keep` leaves it on | same (held ramp + 1500 ms, then to +1500 ms after fully on) |
+| After fully on | I2S silence at once; first LED frame at +20 ms | first LED frame at +20 ms; I2S at the first play | I2S silence at once; +20 ms fixed delay | I2S silence at once; first LED frame at +20 ms after fully on (the I2S install counts in it) | same as 1.2.0 |
 
 #### Experiment: no cell, AudioApp 4.2 board (2026-12-05)
 
@@ -188,6 +188,20 @@ What this shows:
 #### Same board WITH a cell (2026-12-05, 1.2.0)
 
 An 18650 was fitted at ~3.9 V (VBAT 4.11-4.13 V while charging). `rail on` (150 ms, 20 kHz) and `i2c`: the USB link **still dropped** within ~0.5 s and came back ~0.3 s later, and the ESP32 **still did not reset**: uptime ran on (194 → 201 → 210 s), the reset reason stayed 1, the rail stayed on, and `i2c` passed with the OLED at 0x3C. C4 had also been removed (1000 µF) earlier, and that did not stop it either. So it is neither the no-cell case nor C4 inrush.
+
+#### 1.2.2 on the same board: 0 / 75 / 150 ms with a cell and the DAC plugged (2026-12-05)
+
+Cell in (VBAT 4.22-4.24 V, rail off), PCM5102 DAC module plugged, C4 removed. Console opened with `scripts/hwt_console.py` (no DTR/RTS toggle), so no reopen reset the board. Per ramp: `rail on` / `rail off` / `status` x10, `i2c`, `all auto`. A reset was judged by `status` uptime against the host clock (difference < 300 ms between every pair of samples = no reset) and by `rst:` / boot-banner lines.
+
+| Ramp | `rail on` x10: USB drops | `i2c` | `all auto` (i2c, rail, sd switch-ons) | ESP32 resets |
+|---|---|---|---|---|
+| 75 ms (default) | **10 / 10** (port gone ~0.5 s after `rail on`, back ~0.3 s later) | 1 drop | 3 drops; the `oled` switch-on did not drop | **none** (uptime continuous; only the deliberate `sleep_timer` DEEPSLEEP_RESET) |
+| 0 ms (`ramp 0`) | **10 / 10** | 1 drop | 3 drops | none (same) |
+| 150 ms (`ramp 150`) | **10 / 10** | 1 drop | 3 drops | none (same) |
+
+- **The 75 ms ramp does not stop the CH340 drop on this board**, and neither does 150 ms or a hard switch: same count, same timing. It also never reset the ESP32 at any ramp. If the drop goes away with an extra capacitor, the ramp is not what fixed it.
+- `all auto`: 75 ms run 7 PASS / 0 FAIL / 1 WARN (`rail`: OLED answers with the rail off too) / 1 INFO (`oled`). In the 0 ms and 150 ms runs that followed, `i2c` FAILed (`SDA LOW SCL LOW idle`) and `oled` FAILed (no ACK at 0x3C). Not the ramp: after those runs `i2c` also FAILs at 75 ms and after a `reboot`, while with the rail already on (`rail on`, then `i2c`) the lines read HIGH and 0x3C answers (PASS). So with the rail off something now holds SDA/SCL low (an unpowered OLED/DAC module clamping them, or the pull-ups not reaching the always-on 3V3); the `i2c` idle check reads them with the rail off. Not investigated further.
+- A drop loses the console output printed in that ~0.3 s window (`[rail] ON` lines, `i2c` idle levels). `summary` afterwards still shows the result.
 
 Why the CH340 and not the ESP32 (from the v4.2 netlist + the LOLIN D32 schematic):
 
@@ -253,7 +267,7 @@ Type `help` for the command list, `all` to test everything.
   => PASS  3912 mV
 ...
 == tone_l: 1 kHz left channel (J3)
-  [rail] ON (ramp 151 ms, I2S silence +0 ms)
+  [rail] ON (ramp 75 ms @ 20000 Hz, brownout held to +1500 ms, I2S silence +0 ms)
   1 kHz, LEFT (J3), level 40 % (0.0426 FS)
   ? Clean 1 kHz tone from the LEFT speaker (J3) only? [y/n, Enter=skip] y
   [rail] OFF

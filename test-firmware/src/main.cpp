@@ -384,7 +384,8 @@ static void handleCommand(const char *line) {
     else con("  usage: rail on [ms]|off|pulse <us> [count] [gap ms]\n");
   } else if (!strcasecmp(c, "ramp") && n > 1 && parseInt(tok[1], &v) && v >= 0 && v <= 10000) {
     gRailCfg.rampMs = (uint32_t)v;
-    con(v ? "  soft-start ramp %ld ms (RAM only; product default %lu)\n" : "  ramp %ld = HARD switch-on (default %lu)\n",
+    con(v ? "  soft-start ramp %ld ms (RAM only; default %lu = TalkieClockie 1.9.90, TaleLight 150)\n"
+          : "  ramp %ld = HARD switch-on (default %lu)\n",
         v, (unsigned long)kRailRampMsDefault);
   } else if (!strcasecmp(c, "railhz") && n > 1 && parseInt(tok[1], &v) && v >= 100 && v <= 40000) {
     gRailCfg.pwmHz = (uint32_t)v;

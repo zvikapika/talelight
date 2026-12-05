@@ -95,8 +95,8 @@ void tVolume() {
 }
 
 // Rail switching clicks. A = the product sequence (TaleLight 3.7.44):
-// 150 ms soft-start ramp, I2S zeros started the moment the rail is fully on
-// (~150 ms after POWER_CTRL first goes high), and before the cut: 50 ms
+// soft-start ramp (`ramp`, default 75 ms since 1.2.2), I2S zeros started the
+// moment the rail is fully on, and before the cut: 50 ms
 // zeros, I2S off, 40 ms, POWER_CTRL LOW 5 ms, released. B = no sequencing:
 // I2S started 500 ms late, rail released while I2S still clocks.
 static void clickCycles(bool sequenced) {
