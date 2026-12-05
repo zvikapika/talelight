@@ -58,15 +58,15 @@ cd firmware && pio run -e esp32dev -t upload
 | Path | What |
 |---|---|
 | [`3d/`](3d/README.md) | enclosure 0.12.0 (TTP223 touch build): STL + STEP of every printed part, the assembly STEP, LED band template, print settings |
-| [`pcb/`](pcb/README.md) | soundapp v4.4 ("AudioApp 4.4") KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering notes |
+| [`pcb/`](pcb/README.md) | soundapp v4.2 ("AudioApp 4.2", the built and tested board) KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering and solder-jumper notes |
 | [`firmware/`](firmware/README.md) | the light's firmware 3.7.57 (PlatformIO, Arduino core 3.3): your backend in `include/user_config.h`, no publish hook, no remote log |
 | [`test-firmware/`](test-firmware/README.md) | serial-console hardware test firmware for the board (prebuilt image in the release) |
 | [`firebase/`](firebase/README.md) | Cloud Functions, web app, admin console, deny-all database rules; every project name from config |
 | [`tools/`](tools/) | `setup_firebase.sh` (creates and deploys your backend), `publish_firmware.js` (opt-in OTA to your lights) |
 | [`docs/`](docs/) | [firebase-setup.md](docs/firebase-setup.md), [user-guide.md](docs/user-guide.md), [architecture.md](docs/architecture.md), [security.md](docs/security.md) |
 
-Releases: [v1.0](https://github.com/zvikapika/talelight/releases/tag/v1.0) has the print bundle, the PCB gerbers and the
-prebuilt test firmware.
+Releases: [v1.1](https://github.com/zvikapika/talelight/releases/tag/v1.1) (current) has the print bundle, the AudioApp 4.2
+PCB order files and the prebuilt test firmware. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.1.
 
 ## Status, at the time of writing (December 2026)
 
@@ -75,8 +75,9 @@ prebuilt test firmware.
 - The backend setup was tested by deploying this repo into a new, empty Firebase project and running an end-to-end
   check (light activation, tale upload, signed download, OTA): see
   [firebase-setup.md, What was tested](docs/firebase-setup.md#what-was-tested).
-- PCB v4.4 passed an independent design review for a first-article order. Its new battery-protection circuit has three
-  bench checks to pass on your first board ([pcb/README.md](pcb/README.md#before-you-trust-a-new-board-three-bench-checks)).
+- The PCB is AudioApp 4.2, the board revision the author has built and tested. The amplifier is a plug-in PAM8403
+  module; two solder jumpers on the bottom set the input pull-ups ([pcb/README.md](pcb/README.md#solder-jumpers-bottom-side)).
+- The LED band carries 13 WS2812B LEDs (60 per metre), and the firmware's `LED_COUNT` is 13.
 
 ## Licence
 

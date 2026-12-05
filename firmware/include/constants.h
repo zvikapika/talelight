@@ -760,12 +760,13 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 #define LAMP_LEVEL_PWM_3 255
 
 // ── LED ──────────────────────────────────────────────────────────────────────
-// Matches the original (non-nextgen) TaleLight's 64-pixel WS2812B strip --
-// the v3 PCB's LED strip is the same physical part/length as the original
-// board's. led_util.cpp is fully LED_COUNT-parameterized (ported 1:1 from
-// old TaleLight, see its own header comment), so this was the only
-// constant that needed updating once the real v3 strip length was known.
-#define LED_COUNT        16
+// The PHYSICAL number of pixels on the strip: NeoPixelBus is sized with it
+// (led_util.cpp), every effect spreads over 0..LED_COUNT-1 and the
+// silent-sync blink uses the middle pixel (SILENT_BLINK_PIXEL). The public
+// build is 13 WS2812B cut from a 60 LEDs/m strip on the LED band, so the
+// centre pixel is index 6. If your strip has a different number of LEDs,
+// set it here (led_util.cpp is fully LED_COUNT-parameterized).
+#define LED_COUNT        13
 #define MAX_BRIGHTNESS   150
 #define LED_PULSE_STEP_MS   12
 #define LED_PULSE_SPEED      3
@@ -907,8 +908,8 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 // at or above it (the plan is made at every sleep).
 #define HOURLY_SYNC_MIN_MV           3500
 // The sync-in-progress blink for input during a silent sync: ONE pixel in the
-// middle of the strip (16 pixels have no single centre pixel: index 8, the
-// first pixel past the midpoint), green (COLOR_SYNC_GREEN) at the owner's
+// middle of the strip (13 pixels: index 6, the exact centre; an even count
+// takes the first pixel past the midpoint), green (COLOR_SYNC_GREEN) at the owner's
 // brightness, 1 Hz 500 ms on / 500 ms off (silent_sync.h). Runs from its own
 // task on core 1 (Wi-Fi and lwIP run on core 0) at a priority above the loop
 // task, which does the sync's TLS/HTTP/SD work on core 1, so a frame is never

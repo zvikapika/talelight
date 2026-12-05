@@ -48,11 +48,11 @@ flowchart LR
 | Item | Fact | Source |
 |---|---|---|
 | Module | Wemos/Lolin D32, classic ESP32 (`board = esp32dev`), no PSRAM | `firmware/platformio.ini` |
-| PCB | soundapp v4.4 ("AudioApp 4.4"), hardware id `PCBV3` (the firmware store key; the board family name) | `pcb/soundapp-v4.4/`, `firmware/include/constants.h` `HW_ID` |
-| Audio | I2S (BCLK 17, LRC 4, DOUT 16) → PCM5102 DAC module → on-board PAM8403 amp → speaker. MP3 decoded on the ESP32 (Helix) | `constants.h` |
+| PCB | soundapp v4.2 ("AudioApp 4.2"), hardware id `PCBV3` (the firmware store key; the board family name) | `pcb/soundapp-v4.2/`, `firmware/include/constants.h` `HW_ID` |
+| Audio | I2S (BCLK 17, LRC 4, DOUT 16) → PCM5102 DAC module → plug-in PAM8403 amp module → speaker. MP3 decoded on the ESP32 (Helix) | `constants.h` |
 | Screen, knob | SH1106 128×64 I2C (SDA 21, SCL 14, 0x3C); encoder A/B on GPIO18/19, push on GPIO39 | `constants.h` |
 | Touch | TTP223 module, OUT → GPIO34 (J10 pin 3), active HIGH, 30 ms debounce; the default touch input since FW 3.7.39. A capacitive pad on GPIO15 is the alternative (admin setting) | `firmware/include/digital_input.h`, `firebase/functions/touch_input.js` |
-| LEDs | 16 WS2812-type pixels on GPIO13; night-light levels 1-3 | `constants.h` `LED_COUNT`, `LAMP_LEVELS` |
+| LEDs | 13 WS2812-type pixels on GPIO13 (13 LEDs of a 60/m strip); night-light levels 1-3 | `constants.h` `LED_COUNT`, `LAMP_LEVELS` |
 | SD card | SPI: MOSI 22, MISO 36, CLK 25, CS 23. Tales in `/messages/<trackId>.mp3`, catalog in `/messages/cat/` | `constants.h`, `firmware/include/catalog_store.h` |
 | Power | one 18650 cell; GPIO27 (POWER_CTRL) switches the peripheral rail with a soft start; battery voltage on GPIO35 | `constants.h`, `firmware/include/rail_seq.h` |
 | Flash layout | nvs, otadata, app0 + app1 (1.94 MB each, OTA), coredump | `firmware/partitions.csv` |

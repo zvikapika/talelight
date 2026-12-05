@@ -26,7 +26,7 @@ void settingsSave();
 const char *profileName(uint8_t p);
 const char *boardName(uint8_t b);
 bool parseBoard(const char *s, uint8_t *out);
-uint8_t expectedLedCount();   // gSet.ledCount or the profile default (16 / 8)
+uint8_t expectedLedCount();   // gSet.ledCount or the profile default (13 / 8)
 float profileMaxGain();       // full-scale fraction at 100 % volume
 
 // ── Console (console.cpp) ──────────────────────────────────────────────────

@@ -11,7 +11,7 @@ VER=$(sed -n 's/.*-DHWTEST_VERSION=\\"\([^\\]*\)\\".*/\1/p' platformio.ini)
 B=.pio/build/esp32dev
 # A cached build can skip the post-build merge step: force a fresh link.
 rm -f "$B/firmware.bin" "$B/firmware.factory.bin" "$B/firmware.elf"
-pio run -e esp32dev
+${PIO:-pio} run -e esp32dev
 BOOT_APP0="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
 OUT=release
 P="$OUT/soundapp-hwtest-$VER"

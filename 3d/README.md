@@ -1,8 +1,8 @@
 # 3D-printed parts (TaleLight enclosure 0.12.0, TTP223 build)
 
 The enclosure was modelled in code (build123d) and checked against the PCB's KiCad file. Every part is here as **STL**
-(to print) and **STEP** (to open or remix in Fusion, FreeCAD, Onshape ...). The same files, zipped, are in the
-[v1.0 release](https://github.com/zvikapika/talelight/releases/tag/v1.0) as `talelight-print-0.12.0-ttp223.zip`.
+(to print) and **STEP** (to open or remix in any CAD program, e.g. FreeCAD or Onshape). The same files, zipped, are in
+the [v1.1 release](https://github.com/zvikapika/talelight/releases/tag/v1.1) as `talelight-print-0.12.0-ttp223.zip`.
 
 Licence: [CC BY-NC-SA 4.0](../LICENSES/CC-BY-NC-SA-4.0.txt).
 
@@ -17,7 +17,7 @@ Licence: [CC BY-NC-SA 4.0](../LICENSES/CC-BY-NC-SA-4.0.txt).
 | `common/talelight_battery_lid.stl` | 1 | PLA (base colour) | outside face down | none (the 2.2 mm hinge tongue is a short overhang; enable support if it droops) |
 | `common/talelight_caps.stl` | 1 file = 4 caps | PLA (base colour) | as in the file | none |
 | `test/talelight_clip_coupon.stl` | 1 | as the holder | flat | none: print it first to try your battery clips |
-| `common/talelight_led_band_template.dxf` | - | paper, 1:1 | - | the bending template for the metal LED band |
+| `common/talelight_led_band_template.dxf` / `_A4.pdf` | - | paper, 1:1 | - | the shaping template for the LED band (a plastic strip cut from a food tub) |
 | `ttp223/talelight_ttp223_assembly.step` | - | - | - | the whole assembly with named, coloured bodies (for reference, not for printing) |
 
 Print the battery holder that matches your clips: `_clip8` for 8 × 13 mm leaf clips (the ones the design uses: the same
@@ -72,7 +72,14 @@ driver with a shaft ≤ Ø3.6 (precision PH1 or 2.5 mm hex). The 4 printed caps 
   toward the cell) into its slot until it clicks. Press the lid insert into the crossbar's 4.7 mm hole from below
   (flush) before the holder goes in; close the lid (key into the slot next to the crossbar) and drive the M3 × 8 until
   the head seats in the lid's counterbore.
-- **LED band:** the two base slits are 12.4 mm long × 15 mm deep, 2.0 mm wide at the top tapering to 1.2 mm. Measure
-  your band's thickness and cut both legs at the matching tick of the DXF template (1.2 / 1.4 / 1.6 / 1.8 mm).
+- **LED band:** a strip of plastic cut from any polypropylene food tub (a 10 mm aluminium flat bar works too). Cut it
+  10 mm wide (the slits are 12.4 mm long, so up to about 12 mm fits) and about 230 mm long, from a flat part of the tub
+  wall. The two base slits are 15 mm deep and taper from 2.0 mm at the top to 1.2 mm at the bottom, so the band jams
+  where the slit is as narrow as the band is thick. Measure the thickness: 1.2-1.8 mm, cut both legs at the matching
+  tick of the template (1.2 / 1.4 / 1.6 / 1.8 mm). Thinner than 1.2 mm (thin tubs often are): wrap a few turns of tape
+  around the last 15 mm of each leg until it measures 1.4-1.6 mm, and cut at that tick. Over
+  2.0 mm doesn't go in. Shape the strip along the template line (print it at 1:1: `talelight_led_band_template_A4.pdf`)
+  and warm each bend with a hair dryer or a heat gun on low so it keeps the shape. The strip carries 13 LEDs of a
+  60/m WS2812B strip on its outer face. Plastic can't short anything it touches, unlike a metal band.
 
 Step-by-step photos and renders are in the Instructable.

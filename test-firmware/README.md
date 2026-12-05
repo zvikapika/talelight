@@ -2,7 +2,7 @@
 
 Serial-console firmware that checks every hardware block of a soundapp board (v3, v4, v4.1, v4.2, v4.3, v4.4) with a Lolin D32. It covers both product configurations:
 
-- **TaleLight**: OLED, SD card, encoder and buttons, 16 LEDs.
+- **TaleLight**: OLED, SD card, encoder and buttons, 13 LEDs.
 - **TalkieClockie**: SPIFFS, 8 LEDs, no OLED, SD card or encoder.
 
 This is a **separate PlatformIO project**. It has no publish hook, no OTA and no product libraries, so building it can never touch the OTA fleet. It uses only public registry libraries, so `pio run` works on any machine.
@@ -11,7 +11,7 @@ Every pin comes from one header, [`include/board_pins.h`](include/board_pins.h).
 
 > **Status:** the firmware builds and the 11 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l`.
 >
-> QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so it cannot exercise `battery`, `rail`, `wifi` or the `sleep_*` tests, or any real device. **It has not run on a real board yet**: the first run on a bench unit is its own first test. The sample output below shows the format only and was not captured from hardware.
+> It has been run on an AudioApp 4.2 board, the board of the TaleLight build. QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so the QEMU smoke test covers only the console and the FAIL/SKIP paths. The sample output below shows the format.
 
 ## Prerequisites
 
@@ -45,7 +45,7 @@ pio device monitor           # 115200 baud
 | `soundapp-hwtest-<ver>-factory.bin` | `esptool.py --chip esp32 --port <port> --baud 460800 write_flash 0x0 soundapp-hwtest-<ver>-factory.bin` | **erased** (the image is one block from 0x0, padded with 0xFF). Use it on fresh boards only. |
 | `soundapp-hwtest-<ver>/` (bootloader, partitions, boot_app0, firmware) | `./flash-parts.sh <port>` (writes 0x1000 / 0x8000 / 0xe000 / 0x10000) | kept |
 
-- `SHA256SUMS-<ver>` holds the checksums. The 1.0.1 images are also attached to this repo's v1.0 release.
+- `SHA256SUMS-<ver>` holds the checksums. The 1.0.2 images are also attached to this repo's v1.1 release.
 - `scripts/make_release.sh` rebuilds all of these from a clean link.
 
 ### Partition table
@@ -77,7 +77,7 @@ Commands are typed at 115200 baud and end with Enter (CR or LF). Every test prin
 | `audio` / `inputs` / `sleep` | the test groups tone_l..clicks / encoder..din / sleep_* |
 | `summary`, `clear` | print or forget the stored results. They are kept in RTC memory through deep sleep. |
 | `profile tl\|tc` | TaleLight or TalkieClockie peripherals (saved) |
-| `board v3\|v4\|v4.1\|v4.2\|v4.3\|v4.4` | the revision. It changes expectations only, never pins (saved; default v4.3). |
+| `board v3\|v4\|v4.1\|v4.2\|v4.3\|v4.4` | the revision. It changes expectations only, never pins (saved; default v4.2, the TaleLight board). |
 | `vol <0-100>` | tone level as a % of the product's 100 % gain (saved; default 40) |
 | `leds <n>` | expected strip length; 0 = profile default, 16 or 8 (saved) |
 | `detents <n>` | encoder clicks to turn each way (saved; default 5) |
@@ -104,10 +104,10 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `wifi` | | both | a scan: count, the 8 strongest, the best RSSI | ≥ 1 network, best > -80 dBm (else WARN) |
 | `wifi_join` | | both | join with the `wifi` credentials: time, IP, RSSI, channel, BSSID; then disconnect | joined within 20 s. Skipped in `all` unless credentials were set first. |
 | `oled` | H (auto: init) | TaleLight | SH1106 @0x3C: border, text and checker pattern; all white; all black; rotated 180°; then display off | the operator confirms all 4 |
-| `leds` | H | both | 64 pixels are always clocked out. Red/green/blue/white on the expected count, then a chase (LED 1 red, then green, one at a time). | colours OK, and the operator's count = the expected count (16 TaleLight / 8 TalkieClockie / `leds n`) |
+| `leds` | H | both | 64 pixels are always clocked out. Red/green/blue/white on the expected count, then a chase (LED 1 red, then green, one at a time). | colours OK, and the operator's count = the expected count (13 TaleLight / 8 TalkieClockie / `leds n`) |
 | `tone_l` / `tone_r` / `tone_lr` | H | both | 1 kHz on L (J3) / R (J4) / both, until answered | the operator confirms |
 | `sweep` | H | both | 100 Hz → 8 kHz exponential sweep in 5 s, repeating | smooth, no rattle or dropouts |
-| `hiss` | H | both | I2S running with all-zero samples (DAC and amp un-muted) | the operator hears **no** hiss/hum (y = FAIL) |
+| `hiss` | H | both | I2S running with all-zero samples (DAC and amp un-muted) | the operator hears **no** hiss/hum (y = FAIL). On a board with the plug-in PAM8403 module (v3, v4-v4.2), a hiss that stays while the DAC is silent is most often a faulty amp module: swap in another one. |
 | `volume` | H | both | 1 kHz at 10/25/50/75/100 % of the product's max gain: TaleLight 0.1066, TalkieClockie 0.1333 of full scale | five rising steps, no distortion |
 | `clicks` | H | both | 3 rail on/off cycles with **A**, the product sequence of TaleLight 3.7.44: ramp, I2S silence started as soon as the rail is fully on (~150 ms after POWER_CTRL rises), then 50 ms zeros → I2S off → 40 ms → POWER_CTRL LOW 5 ms → released. Then 3 cycles with **B**, no sequencing (I2S 500 ms late, rail released while I2S clocks), as a reference. | **A** is click-free. On v4.3+ a click in A = FAIL; before v4.3 (no mute network) a click is expected (INFO). B is recorded for information. |
 | `encoder` | H | TaleLight | Gray-code ISR on ENC_A18/ENC_B19 (TaleLight's table). The operator turns N clicks CW and then CCW; each phase ends 1.5 s after the knob stops. | both directions = N detents (4 counts each), CW positive. CW negative = WARN (A/B swapped vs the firmware). A partial detent = WARN. |
@@ -140,19 +140,18 @@ See the end of [`include/board_pins.h`](include/board_pins.h). In short:
 |---|---|
 | v3 | no BACK/CONFIRM; fixed pull-ups R9/R10; rail clicks expected |
 | v4 / v4.1 | broken-out GPIO headers; J22 always-on 3V3 (v4.1) |
-| v4.2 | Q4 reverse polarity. Pulls via open jumpers JP1-JP4: bridge JP3 for the knob. |
+| v4.2 | **the TaleLight board.** Q4 reverse polarity; plug-in PAM8403 module. Pulls via open solder jumpers JP1-JP4: bridge `BTN39 UP` (JP3) for the knob; `SW34 DN` (JP2) or none for a TTP223. No mute network, so a click in `clicks` A is INFO, not FAIL. |
 | v4.3 | on-board PAM8403 + /MUTE_N RC: `clicks` sequence A must be silent |
-| v4.4 | in progress. Assumed to keep the v4.3 pin map; update `board_pins.h` if it moves a pin. |
 
-## Sample output (format only; not captured from hardware)
+## Sample output (format)
 
 ```
-soundapp hardware test firmware 1.0.1 (built Dec  3 2026 23:40:00)
-profile talelight, board v4.3 -- wake cause 0, reset reason 1
+soundapp hardware test firmware 1.0.2 (built Dec  3 2026 23:40:00)
+profile talelight, board v4.2 -- wake cause 0, reset reason 1
 Type `help` for the command list, `all` to test everything.
 > all
 
-#### ALL -- profile talelight, board v4.3 ####
+#### ALL -- profile talelight, board v4.2 ####
 ...
 == battery: VBAT on GPIO35 (calibrated ADC), rail off
   VBAT 3912 mV (raw 2051, cal eFuse Vref), rail off
@@ -169,14 +168,14 @@ Type `help` for the command list, `all` to test everything.
 == sleep_timer: deep sleep 5 s, timer wake
   ... deep sleep now (timer 5 s). Keep the monitor open.
 
-soundapp hardware test firmware 1.0.1 (...)
-profile talelight, board v4.3 -- wake cause 4, reset reason 8
+soundapp hardware test firmware 1.0.2 (...)
+profile talelight, board v4.2 -- wake cause 4, reset reason 8
 
 == sleep_timer (after wake): cause timer, slept 5xxx ms
   => PASS  wake timer after 5xxx ms (5000 armed)
 continuing `all` at test 26/28
 ...
-SUMMARY  profile talelight, board v4.3, fw 1.0.1
+SUMMARY  profile talelight, board v4.2, fw 1.0.2
 +--------------+------+----------------------------------------------------------+
 | test         | res  | measured                                                 |
 +--------------+------+----------------------------------------------------------+

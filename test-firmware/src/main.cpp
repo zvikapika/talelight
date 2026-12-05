@@ -9,7 +9,7 @@
 using namespace hwt;
 
 // ── Settings ────────────────────────────────────────────────────────────────
-Settings gSet = {PROF_TALELIGHT, REV_V43, 40, 0, 5};
+Settings gSet = {PROF_TALELIGHT, REV_V42, 40, 0, 5};
 
 static const char *kBoardNames[REV_COUNT] = {"v3", "v4", "v4.1", "v4.2", "v4.3", "v4.4"};
 const char *boardName(uint8_t b) { return b < REV_COUNT ? kBoardNames[b] : "?"; }
@@ -20,7 +20,7 @@ bool parseBoard(const char *s, uint8_t *out) {
   return false;
 }
 const char *profileName(uint8_t p) { return p == PROF_TALKIECLOCKIE ? "talkieclockie" : "talelight"; }
-uint8_t expectedLedCount() { return gSet.ledCount ? gSet.ledCount : (gSet.profile == PROF_TALKIECLOCKIE ? 8 : 16); }
+uint8_t expectedLedCount() { return gSet.ledCount ? gSet.ledCount : (gSet.profile == PROF_TALKIECLOCKIE ? 8 : 13); }
 float profileMaxGain() { return gSet.profile == PROF_TALKIECLOCKIE ? 0.1333f : 0.1066f; }
 
 void settingsLoad() {
@@ -28,7 +28,7 @@ void settingsLoad() {
   if (!p.begin("hwtest", true)) return;   // namespace absent on a fresh board: defaults
   gSet.profile = p.getUChar("profile", gSet.profile) ? PROF_TALKIECLOCKIE : PROF_TALELIGHT;
   uint8_t b = p.getUChar("board", gSet.board);
-  gSet.board = b < REV_COUNT ? b : REV_V43;
+  gSet.board = b < REV_COUNT ? b : REV_V42;
   gSet.volPct = p.getUChar("vol", gSet.volPct);
   if (gSet.volPct > 100) gSet.volPct = 40;
   gSet.ledCount = p.getUChar("leds", gSet.ledCount);
