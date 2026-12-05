@@ -45,7 +45,7 @@ pio device monitor           # 115200 baud
 | `soundapp-hwtest-<ver>-factory.bin` | `esptool.py --chip esp32 --port <port> --baud 460800 write_flash 0x0 soundapp-hwtest-<ver>-factory.bin` | **erased** (the image is one block from 0x0, padded with 0xFF). Use it on fresh boards only. |
 | `soundapp-hwtest-<ver>/` (bootloader, partitions, boot_app0, firmware) | `./flash-parts.sh <port>` (writes 0x1000 / 0x8000 / 0xe000 / 0x10000) | kept |
 
-- `SHA256SUMS-<ver>` holds the checksums. The 1.2.2 images are also attached to this repo's v1.4 release.
+- `SHA256SUMS-<ver>` holds the checksums. The 1.2.3 images are also attached to this repo's v1.5 release.
 - `scripts/make_release.sh` rebuilds all of these from a clean link.
 
 ### Partition table
@@ -90,6 +90,7 @@ Commands are typed at 115200 baud and end with Enter (CR or LF). Every test prin
 | `force [command]` | the next command (or the one given) runs its rail tests although no cell is detected. The USB serial link drops for ~0.3 s at each rail switch-on. |
 | `tone <hz> [l\|r\|lr]` | plays a tone until Enter |
 | `status`, `reboot` | the settings and the wake/reset cause; a restart |
+| `bp` | 1.2.3: rail-off back-powering diagnostic. Prints the pin states as the last command left them, then with the rail off sets one pin group at a time (all released, Wire running, SD 22/23/25 HIGH, then LOW, I2S HIGH, ENC pull-ups) and reads VCC_SW (through R6 on GPIO36), SDA/SCL (digital + SCL in mV on ADC2) and whether 0x3C answers; then rail on for 1 s and the VCC_SW decay over 3 s after rail off. See [Rail-off back-powering](#rail-off-back-powering-123). |
 
 After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at about 10 % per channel, tones at 40 % of the product's maximum gain.
 
@@ -102,13 +103,13 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `chip` | | both | model, revision, cores, flash size/speed, MAC, heap, ADC eFuse calibration, PSRAM | ESP32, ≥ 4 MB flash, heap > 100 KB. PSRAM found = WARN, because the D32 has none. |
 | `battery` | | both | VBAT on GPIO35 with the rail off: legacy ADC1 + `esp_adc_cal`, x2 for the divider, as TalkieClockie 1.9.76 does | 3300-4250 mV. 3000-3299 = WARN (low cell). 4251-4350 = WARN (charging). 4351-5300 = SKIP `no cell` (the D32's charger output alone; judged on the highest of 20 reads, because that output is not steady). < 3000 or > 5300 = FAIL. USB 5V is not wired to any GPIO, so it isn't sensed. |
 | `xtal` | | both | 32.768 kHz Y1: enable it, probe it with `rtc_clk_cal()` (a real measurement against the 40 MHz XTAL) for up to 3 s, then calibrate it over 1024 cycles. The RTC slow clock is **not** switched (touch timing), and the oscillator is turned off again. | It locks within 3 s. More than ±100 ppm off = WARN. |
-| `i2c` | | both | SDA21/SCL14 idle levels before the bus starts (the pull-ups are on the always-on 3V3), then a scan of 0x01-0x7E with the rail on | Both lines HIGH, and (TaleLight) OLED 0x3C present. TalkieClockie expects no device. |
-| `rail` | H (partly) | both | Soft start (TalkieClockie 1.9.90's sequence: I2S pins undriven, 75 ms 20 kHz ramp, brownout detector held off; every test that switches the rail uses it). Auto: OLED 0x3C answers with the rail on and not with it off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | The OLED follows the rail, or the operator confirms both LED states. The OLED answering with the rail off too = WARN (back-powered through the pull-ups). |
+| `i2c` | | both | 1.2.3: rail OFF first, INFO only: VCC_SW (R6/GPIO36), SDA/SCL levels, SCL in mV, whether 0x3C answers (see [Rail-off back-powering](#rail-off-back-powering-123)). Then rail ON + 1 s settle: SDA21/SCL14 idle levels (pull-ups R12/R8 4.7K to the always-on 3V3) and a scan of 0x01-0x7E | With the rail ON: both lines HIGH, and (TaleLight) OLED 0x3C present. TalkieClockie expects no device. The rail-off levels never fail the test (up to 1.2.2 they did). |
+| `rail` | H (partly) | both | Soft start (TalkieClockie 1.9.90's sequence: I2S pins undriven, 75 ms 20 kHz ramp, brownout detector held off; every test that switches the rail uses it). Auto (1.2.3): VCC_SW itself through R6/GPIO36, rail off and 1 s after rail on; OLED 0x3C with the rail on and off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | VCC_SW ≥ 2800 mV with the rail on and < 2800 mV with it off (else FAIL: rail does not come up / stays up, Q3?), or the operator confirms both LED states. TaleLight with the OLED silent at rail on = WARN. The OLED answering with the rail off is INFO "back-powered via I/O" (a WARN up to 1.2.2). |
 | `sd` | | TaleLight | SPI SD (CLK25 MISO36 MOSI22 CS23, 4 MHz): mount, type, card/FS size, write 1 MiB, read and verify it, time both, delete | All steps OK. No card = FAIL (there is no card-detect line). Too full = WARN. |
 | `spiffs` | | TalkieClockie | mount; if that fails and the partition is completely erased (a fresh board), format it first. Then size and use; write, verify and delete 64 KB. | All steps OK. A partition that holds data but does not mount = FAIL, and it is left untouched. |
 | `wifi` | | both | a scan: count, the 8 strongest, the best RSSI | ≥ 1 network, best > -80 dBm (else WARN) |
 | `wifi_join` | | both | join with the `wifi` credentials: time, IP, RSSI, channel, BSSID; then disconnect | joined within 20 s. Skipped in `all` unless credentials were set first. |
-| `oled` | H (auto: init) | TaleLight | SH1106 @0x3C: border, text and checker pattern; all white; all black; rotated 180°; then display off | the operator confirms all 4 |
+| `oled` | H (auto: init) | TaleLight | SH1106 @0x3C, 1 s after rail on (1.2.3; was 150 ms) with a fresh I2C start: border, text and checker pattern; all white; all black; rotated 180°; then display off | the operator confirms all 4 |
 | `leds` | H | both | Drives `leds n` LEDs, or 64 when no count is set (see [LED test](#led-test-on-any-strip-length)). 1: red / green / blue / white on every LED. 2: running dots, one lit LED in every 5, all stepping toward the far end. 3: count pattern, dim white with every 5th LED green and (only with `leds n`) LED n red; the operator types how many LEDs are lit. | colours and dots OK, and a count of 1-64. With `leds n` set the count must equal n (13 on a TaleLight, 8 on a TalkieClockie); with no count set it is recorded, not judged. |
 | `tone_l` / `tone_r` / `tone_lr` | H | both | 1 kHz on L (J3) / R (J4) / both, until answered | the operator confirms |
 | `sweep` | H | both | 100 Hz → 8 kHz exponential sweep in 5 s, repeating | smooth, no rattle or dropouts |
@@ -200,12 +201,12 @@ Cell in (VBAT 4.22-4.24 V, rail off), PCM5102 DAC module plugged, C4 removed. Co
 | 150 ms (`ramp 150`) | **10 / 10** | 1 drop | 3 drops | none (same) |
 
 - **The 75 ms ramp does not stop the CH340 drop on this board**, and neither does 150 ms or a hard switch: same count, same timing. It also never reset the ESP32 at any ramp. If the drop goes away with an extra capacitor, the ramp is not what fixed it.
-- `all auto`: 75 ms run 7 PASS / 0 FAIL / 1 WARN (`rail`: OLED answers with the rail off too) / 1 INFO (`oled`). In the 0 ms and 150 ms runs that followed, `i2c` FAILed (`SDA LOW SCL LOW idle`) and `oled` FAILed (no ACK at 0x3C). Not the ramp: after those runs `i2c` also FAILs at 75 ms and after a `reboot`, while with the rail already on (`rail on`, then `i2c`) the lines read HIGH and 0x3C answers (PASS). So with the rail off something now holds SDA/SCL low (an unpowered OLED/DAC module clamping them, or the pull-ups not reaching the always-on 3V3); the `i2c` idle check reads them with the rail off. Not investigated further.
+- `all auto`: 75 ms run 7 PASS / 0 FAIL / 1 WARN (`rail`: OLED answers with the rail off too) / 1 INFO (`oled`). In the 0 ms and 150 ms runs that followed, `i2c` FAILed (`SDA LOW SCL LOW idle`) and `oled` FAILed (no ACK at 0x3C). Not the ramp: after those runs `i2c` also FAILs at 75 ms and after a `reboot`, while with the rail already on (`rail on`, then `i2c`) the lines read HIGH and 0x3C answers (PASS). So with the rail off something now holds SDA/SCL low (an unpowered OLED/DAC module clamping them, or the pull-ups not reaching the always-on 3V3); the `i2c` idle check reads them with the rail off. Explained in 1.2.3: see [Rail-off back-powering](#rail-off-back-powering-123).
 - A drop loses the console output printed in that ~0.3 s window (`[rail] ON` lines, `i2c` idle levels). `summary` afterwards still shows the result.
 
 Why the CH340 and not the ESP32 (from the v4.2 netlist + the LOLIN D32 schematic):
 
-- **Q3 switches the D32's own 3V3** (VCC net = J14-1, the ME6211 output) onto **VCC_SW**: the DAC module (J21/U2), the OLED header (J6), SD (J7), J8-J11, J20 and C1. On the LOLIN D32 the **CH340C runs from that same 3V3** (its VCC and V3 are tied to the ME6211 output). Whatever charge VCC_SW needs at switch-on comes straight off the CH340's supply.
+- **Q3 switches the D32's own 3V3** (VCC net = J14-1, the ME6211 output) onto **VCC_SW**: the DAC module (J21/U2), the OLED header (J11), SD (J6), J8-J11, J20 and C1. On the LOLIN D32 the **CH340C runs from that same 3V3** (its VCC and V3 are tied to the ME6211 output). Whatever charge VCC_SW needs at switch-on comes straight off the CH340's supply.
 - **Q2 and Q3 share one gate net** (Q1 collector, R2 10K to VBAT), so firmware cannot switch VCC_SW and VBAT_SW apart (`rail vcc` / `rail vbat` only print this). C4, the amp module and the LEDs are all on VBAT_SW, so they don't touch the 3V3.
 - **The PWM ramp does not limit that current.** Turn-off is R2 charging both gates (tens of µs), so every 50 µs PWM period is a hard turn-on. That matches "every ramp length and frequency drops the link".
 - TalkieClockie's bench note says the same v4.2 board stopped resetting with **only the DAC module removed**. The DAC module sits on VCC_SW.
@@ -223,12 +224,38 @@ Power off: unplug USB and take the cell out. Then measure with a multimeter, res
 1. **VCC_SW → GND, all modules plugged in.** The reading should climb as the caps charge and settle at hundreds of Ω or more (DAC module LDOs + OLED + pull-ups). **< 10 Ω and steady = short.** These are expected values, not measured on this board: take the reading, and compare it with step 2.
 2. **VCC_SW → GND with the DAC module, OLED and SD card unplugged.** Only C1 100 nF and the R3-R7 pull-ups remain (they go to signal pins, not to GND), so expect **open / MΩ** after a brief climb. Anything low here = a board fault (solder bridge on J20/J21/J7, or Q3 fitted wrong).
 3. **VBAT_SW → GND, amp module and strip unplugged.** C4 is out, so expect **open / MΩ**. With the amp module: a slow climb to kΩ-MΩ.
-4. **3V3 (J22-1) → VCC_SW (J10-2) with the rail off:** must NOT read near 0 Ω. Near 0 means Q3 is shorted or fitted rotated (it would then always be on, and the OLED would answer with the rail off: the `rail` test reports that as WARN).
+4. **3V3 (J22-1) → VCC_SW (J10-2) with the rail off:** must NOT read near 0 Ω. Near 0 means Q3 is shorted or fitted rotated (it would then always be on, and the OLED would answer with the rail off: since 1.2.3 the `rail` test FAILs it on VCC_SW ≥ 2800 mV with the rail off; the OLED answering alone is normal, see below).
 5. **Orientation:** Q2/Q3 are AO3401A and Q4 is DMP2035U, all SOT-23 with pin 1 = G, 2 = S, 3 = D. Check that the marking reads the same way as on the silkscreen and Q2 (Q4 is rotated 180° like Q2). Diode test: from D (+) to S (−) the body diode is open; from S (+) to D (−) it reads 0.5-0.7 V.
 6. **Power on and bisect, with the console driven over serial:** run `rail on`, then `rail off`, with **one module removed at a time** in this order: DAC module (J21), OLED, SD card, TTP223 on J10, the amp module, the LED strip. Write down which removal keeps the USB link up. Expected: the DAC module.
 7. **Pulse threshold** (all modules in): `rail pulse 1`, `rail pulse 5`, `rail pulse 20`, `rail pulse 100`, `rail pulse 500`, `rail pulse 2000`, then `rail pulse 5 20 1` (20 short pulses 1 ms apart). Note the first command that drops the link.
 
 Watch the console with `scripts/hwt_console.py`. A normal serial monitor reopens the port after the drop, and the reopen resets the board, which looks like a rail reset but isn't.
+
+### Rail-off back-powering (1.2.3)
+
+**Netlist** (the v4.2 board in [`pcb/`](../pcb/); the earlier and later revisions have the same parts on these nets): the I2C pull-ups **R12 (SDA) and R8 (SCL), 4.7K, go to the always-on 3V3 (VCC)**, not to VCC_SW. R3-R7 (10K) are the microSD pull-ups and they do sit on VCC_SW. The OLED header J11 is powered from VCC_SW. With the rail off, current runs 3V3 → R12/R8 → SDA/SCL → the OLED module → VCC_SW, and from there into everything else on VCC_SW (DAC module, the SD pull-ups to GPIO22/23/36, J7-J10, C1). So VCC_SW never really goes to 0 V, and the OLED keeps running on what comes in through the bus lines.
+
+**VCC_SW can be measured**: R6 (10K) ties VCC_SW to SD_MISO = GPIO36 = ADC1_CH0, an input-only pin with no internal pull. With SPI idle, GPIO36 reads VCC_SW (`readVccSwMv()`; fully on = ~3100 mV, where the 12 dB range clips). SCL (GPIO14) is also ADC2_CH6, so its voltage can be read too. GPIO21 (SDA) has no ADC.
+
+`bp` on the v4.2 bench board (cell + DAC + OLED + SD card), 2026-12-06:
+
+| State | VCC_SW, rail off | SCL | SDA / SCL digital | 0x3C, rail off |
+|---|---|---|---|---|
+| fresh after flashing, all pins released | 1193 mV | 1801 mV | H / H | ACK |
+| same, SD MOSI/CS/CLK driven HIGH | 2705 mV | 3113 mV | H / H | ACK |
+| same, SD pins driven LOW / I2S HIGH / ENC pull-ups | 1147-1216 mV | 1757-1824 mV | H / H | ACK |
+| after one `all auto` (sd, oled init, wifi, deep sleep), and after a `reboot` | 1085-1088 mV | 1694-1698 mV | **L / L** | ACK |
+| after another `sd` | 1071 mV | 1678 mV | **L / L** | **silent** |
+| rail on (1 s), any state | 3124 mV | 3113 mV | H / H | ACK |
+| after re-flashing 1.2.3 (EN reset), final `all auto` | 1192 mV | 1800 mV | H / H | ACK |
+
+Decay after `rail off`: 1.8 V at +2 ms, 1.2 V (or 1.08 V) by +50 ms, then flat at the back-powered level for as long as was measured (3 s).
+
+`all auto` on 1.2.3 (release build, same board): 7 PASS / 0 FAIL / 1 WARN / 1 INFO. The WARN is `battery` (4260 mV: the cell sits at the charger's 4.2 V), the INFO is `oled` (init + frame, nobody looking). `i2c` PASS, `rail` PASS "VCC_SW follows rail; off: OLED back-powered" (1191 → 3124 mV).
+
+**Why HIGH earlier and LOW later.** With the rail off the bus lines sit one diode drop (~0.6 V) above the back-powered VCC_SW: 1.80 V when VCC_SW was 1.19 V, 1.69 V when it was 1.08 V. This ESP32's input switches between those two values (1.75 V during the decay read HIGH, 1.69 V read LOW), so a ~110 mV shift in VCC_SW flips both lines from HIGH to LOW. Nothing on the board changed, and it isn't GPIO state left over from a previous test: every pin was a plain input in both states (`bp` "pins as left"). A software `reboot` did not bring the higher level back; re-flashing over USB did (EN held in reset, then ~20 s in the ROM bootloader): the next `all auto` read 1192 mV and H / H again. So the lower level outlives an ESP32 software restart. The likeliest place for it is the back-powered side (OLED, SD card, DAC module running on ~1.1 V after `sd` / `oled` used them), but that is an inference: which module pulls VCC_SW harder, and why the flash reset clears it, was not split out. The OLED's rail-off ACK is the same threshold effect: at 1.09 V it still answered, at 1.07 V it did not. So both 1.2.2 results (`i2c` FAIL with the lines LOW and the rail off; `rail` WARN "OLED answers with the rail off") came from back-powering, not from a fault. From 1.2.3 the pull-up check and the OLED probe run with the rail on, and the rail-off values are printed as INFO. The `rail` test now judges the rail on VCC_SW itself (≥ 2800 mV on, < 2800 mV off). A shorted Q3 would read ~3100 mV with the rail off and FAIL.
+
+The back-powering is a design property, not a bench fault: the bus pull-ups on 3V3 plus a VCC_SW-powered OLED. It costs the cell current whenever the rail is off, deep sleep included: (3.3 V − ~1.75 V) / 4.7K ≈ 0.33 mA per line, ~0.65 mA for SDA + SCL. That's computed from the voltages above, assuming SDA sits where SCL does, and was not measured with a meter. Moving R12/R8 to VCC_SW (or powering J11 from 3V3) on a later revision would stop it. That's a PCB decision and is not part of this firmware.
 
 ### Not covered (no way to measure it from the MCU)
 

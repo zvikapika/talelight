@@ -93,6 +93,12 @@ uint32_t readVbatMv(uint32_t *rawOut = nullptr, int *calType = nullptr);   // te
 // Highest (and lowest) of 20 reads over ~200 ms: with no cell the charger
 // output is not steady (4.6-4.95 V single reads on the v4.2 bench board).
 uint32_t vbatPeakMv(uint32_t *minOut = nullptr);
+// 1.2.3: VCC_SW seen through R6 (10K VCC_SW -> SD_MISO = GPIO36, ADC1_CH0).
+// Valid while SPI is idle (no SD transfer driving MISO). The 12 dB range
+// clips near 3.1 V, so a fully-on rail reads ~3100+.
+uint32_t readVccSwMv();
+// `bp`: rail-off back-powering of VCC_SW through the I/O pins (tests_core.cpp)
+void backpowerDiag();
 
 // ── Audio (hw_audio.cpp): legacy I2S driver on I2S0, 44.1 kHz 16-bit ───────
 bool audioBegin();          // install + zeros (no-op if running)

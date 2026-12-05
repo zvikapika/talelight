@@ -14,6 +14,7 @@ using namespace hwt;
 
 void i2cBegin();
 bool i2cProbe(uint8_t addr);
+void i2cRelease();   // tests_core.cpp: Wire.end + SDA/SCL plain inputs
 
 // ── LED strip ───────────────────────────────────────────────────────────────
 // 1.1.0: the test drives expectedLedCount() pixels: `leds N`, or 64 (the most
@@ -137,7 +138,10 @@ static void oledFrameTest() {
 
 void tOled() {
   railOn(false);
-  delay(150);
+  // 1.2.3: 1 s (was 150 ms). The OLED sat back-powered (~1.2 V through
+  // SDA/SCL) before the rail came up; give it a full POR, and fresh I2C.
+  delay(1000);
+  i2cRelease();
   i2cBegin();
   if (!i2cProbe(OLED_I2C_ADDR)) {
     railOff();

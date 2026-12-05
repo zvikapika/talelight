@@ -88,8 +88,11 @@
 // USB 5V (net /5V) feeds the D32's charger/regulator only: no GPIO senses it,
 // so "USB present" cannot be measured; a reading near 4.2 V with no cell
 // usually means the charger output (see the battery test).
-// VCC_SW / VBAT_SW have no ADC divider: the rail test proves the rail through
-// the devices on it (OLED answering on I2C, SD card answering, LEDs).
+// VCC_SW / VBAT_SW have no ADC divider. 1.2.3: VCC_SW is still readable
+// through R6 (10K VCC_SW -> SD_MISO = GPIO36 = ADC1_CH0) while SPI is idle;
+// the rail test judges the rail on that. VBAT_SW: only through the LEDs.
+// I2C: R12/R8 on 3V3 + OLED on VCC_SW back-power VCC_SW (~1.1-1.2 V) with
+// the rail off (README "Rail-off back-powering").
 
 // ============================================================================
 // Per-revision notes (what the test firmware has to know)

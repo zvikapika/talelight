@@ -246,6 +246,7 @@ static void printHelp() {
   con("  force [command]      next command runs its rail tests although no cell is detected (may reset)\n");
   con("  tone <hz> [l|r|lr]   play a tone until Enter (rail on)\n");
   con("  status               settings, wake cause, rail state\n");
+  con("  bp                   rail-off back-powering: VCC_SW (via R6/GPIO36), SDA/SCL, 0x3C per pin state\n");
   con("  reboot               restart\n");
   con("Tests (one command each; * = needs an operator, z = deep-sleeps):\n");
   for (uint8_t i = 0; i < kNumTests; i++) {
@@ -332,6 +333,7 @@ static void handleCommand(const char *line) {
   else if (!strcasecmp(c, "summary")) printSummary();
   else if (!strcasecmp(c, "clear")) { runReset(); con("  results cleared\n"); }
   else if (!strcasecmp(c, "status")) printStatus();
+  else if (!strcasecmp(c, "bp") || !strcasecmp(c, "vccsw")) backpowerDiag();
   else if (!strcasecmp(c, "reboot")) { railOff(); Serial.flush(); ESP.restart(); }
   else if (!strcasecmp(c, "profile") && n > 1) {
     if (!strcasecmp(tok[1], "tl") || !strcasecmp(tok[1], "talelight")) gSet.profile = PROF_TALELIGHT;

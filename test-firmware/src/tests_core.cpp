@@ -8,6 +8,10 @@
 #include <esp_adc_cal.h>
 #include <soc/rtc.h>
 #include <esp_private/esp_clk.h>
+#include <soc/gpio_struct.h>
+#include <soc/gpio_periph.h>
+#include <soc/io_mux_reg.h>
+#include <initializer_list>
 
 using namespace hwt;
 
@@ -53,6 +57,48 @@ uint32_t readVbatMv(uint32_t *rawOut, int *calTypeOut) {
   if (calTypeOut) *calTypeOut = calType;
   if (raw == 0) return 0;
   return esp_adc_cal_raw_to_voltage(raw, &chars) * BATTERY_DIVIDER;
+}
+
+uint32_t readVccSwMv() {
+  static esp_adc_cal_characteristics_t chars;
+  static bool init = false;
+  if (!init) {
+    adc1_config_width(ADC_WIDTH_BIT_12);
+    adc1_config_channel_atten(ADC1_CHANNEL_0, ADC_ATTEN_DB_12);
+    esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12, 1100, &chars);
+    init = true;
+  }
+  // (re)routes the pad to the ADC each time: SPI may have taken GPIO36 since
+  adc1_config_channel_atten(ADC1_CHANNEL_0, ADC_ATTEN_DB_12);
+  uint32_t sum = 0;
+  for (int i = 0; i < 32; i++) {
+    int r = adc1_get_raw(ADC1_CHANNEL_0);
+    sum += r > 0 ? (uint32_t)r : 0;
+  }
+  uint32_t raw = (sum + 16) / 32;
+  return raw ? esp_adc_cal_raw_to_voltage(raw, &chars) : 0;
+}
+
+// SCL (GPIO14 = ADC2_CH6) as a voltage: the rail-off line sits near the
+// ESP32's VIH (0.75 x 3.3 V = 2.48 V), so its digital level alone is a coin
+// flip. ADC2 is shared with Wi-Fi: -1 when it is busy. Leaves the pin INPUT.
+static int readSclMv() {
+  static esp_adc_cal_characteristics_t chars;
+  static bool init = false;
+  if (!init) {
+    esp_adc_cal_characterize(ADC_UNIT_2, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12, 1100, &chars);
+    init = true;
+  }
+  adc2_config_channel_atten(ADC2_CHANNEL_6, ADC_ATTEN_DB_12);
+  uint32_t sum = 0;
+  int ok = 0;
+  for (int i = 0; i < 16; i++) {
+    int r = 0;
+    if (adc2_get_raw(ADC2_CHANNEL_6, ADC_WIDTH_BIT_12, &r) == ESP_OK) { sum += r; ok++; }
+  }
+  pinMode(PIN_I2C_SCL, INPUT);
+  if (!ok) return -1;
+  return (int)esp_adc_cal_raw_to_voltage((sum + ok / 2) / ok, &chars);
 }
 
 uint32_t vbatPeakMv(uint32_t *minOut) {
@@ -107,6 +153,55 @@ bool i2cProbe(uint8_t addr) {
 
 static bool profileHasOled() { return gSet.profile == PROF_TALELIGHT; }
 
+// ── Rail-off I/O (1.2.3) ────────────────────────────────────────────────────
+// Netlist, every soundapp revision v3-v4.4: the SDA/SCL pull-ups R12/R8 4.7K
+// go to the ALWAYS-ON 3V3 (VCC), but the OLED header J11 is powered from
+// VCC_SW. With the rail off, 3V3 -> R12/R8 -> SDA/SCL -> the OLED module
+// (its own pull-ups / ESD clamps) -> VCC_SW: the bus lines feed the switched
+// rail and everything on it (DAC module, SD pull-ups R3-R7, J7-J10), and the
+// OLED runs on that. The lines then sit between VCC_SW and 3V3, near the
+// ESP32's VIH, so their rail-off digital level means nothing: the pull-up
+// check and the OLED probe run with the rail ON; rail-off levels are INFO.
+void i2cRelease() {
+  if (sWire) {   // release the pins from the I2C peripheral first
+    Wire.end();
+    sWire = false;
+  }
+  pinMode(PIN_I2C_SDA, INPUT);
+  pinMode(PIN_I2C_SCL, INPUT);
+  delay(2);
+}
+
+static const uint32_t kI2cSettleMs = 1000;   // after rail on: OLED POR + the USB link back after its drop
+// VCC_SW through R6: fully on reads ~3100 (ADC clips); back-powered rail-off
+// ~1200 on the v4.2 bench board (2700 with the SD pins driven HIGH).
+static const uint32_t kVccSwOnMinMv = 2800, kVccSwOffMaxMv = 2800;
+
+struct RailOffIo {
+  uint32_t vccSwMv;
+  int sclMv;
+  bool sda, scl, oled;
+};
+static RailOffIo railOffIo() {
+  RailOffIo r;
+  i2cRelease();
+  for (uint8_t p : {PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK}) pinMode(p, INPUT);   // nothing else feeding VCC_SW
+  delay(50);
+  r.vccSwMv = readVccSwMv();
+  r.sda = digitalRead(PIN_I2C_SDA);
+  r.scl = digitalRead(PIN_I2C_SCL);
+  r.sclMv = readSclMv();
+  r.oled = i2cProbe(OLED_I2C_ADDR);
+  i2cRelease();
+  return r;
+}
+static void printRailOffIo(const RailOffIo &r) {
+  con("  INFO rail OFF: VCC_SW %lu mV (R6/GPIO36), SDA %s, SCL %s (%d mV), OLED 0x3C %s\n",
+      (unsigned long)r.vccSwMv, r.sda ? "HIGH" : "LOW", r.scl ? "HIGH" : "LOW", r.sclMv, r.oled ? "answers" : "silent");
+  if (r.oled || r.vccSwMv >= 300)
+    con("  INFO VCC_SW back-powered via I/O (3V3 -> R12/R8 4.7K -> SDA/SCL -> OLED -> VCC_SW): expected\n");
+}
+
 // ── rail ────────────────────────────────────────────────────────────────────
 void ledsShowFirst(uint32_t rgb);   // tests_io.cpp
 
@@ -114,21 +209,26 @@ void tRail() {
   railOff();
   delay(300);
   uint32_t mvOff = readVbatMv();
-  bool oledOff = i2cProbe(OLED_I2C_ADDR);
+  const RailOffIo off = railOffIo();
   railOn(false);
-  delay(300);   // OLED power-on
+  delay(kI2cSettleMs);   // OLED power-on; the USB link is back after its drop
   uint32_t mvOn = readVbatMv();
+  const uint32_t swOn = readVccSwMv();
   bool oledOn = i2cProbe(OLED_I2C_ADDR);
   con("  VBAT rail off %lu mV, rail on %lu mV (sag %ld mV)\n", (unsigned long)mvOff, (unsigned long)mvOn,
       (long)mvOff - (long)mvOn);
-  con("  OLED 0x3C answers: rail off %s, rail on %s\n", oledOff ? "YES" : "no", oledOn ? "YES" : "no");
-  Status autoSt = ST_SKIP;
-  const char *autoTxt = "no device on the rail to probe";
-  if (profileHasOled()) {
-    if (oledOn && !oledOff) { autoSt = ST_PASS; autoTxt = "OLED follows rail"; }
-    else if (oledOn && oledOff) { autoSt = ST_WARN; autoTxt = "OLED answers with rail OFF too"; }
-    else { autoSt = ST_SKIP; autoTxt = "no OLED answering"; }
-  }
+  con("  VCC_SW (R6/GPIO36): rail off %lu mV, rail on %lu mV\n", (unsigned long)off.vccSwMv, (unsigned long)swOn);
+  con("  OLED 0x3C answers: rail off %s, rail on %s\n", off.oled ? "YES" : "no", oledOn ? "YES" : "no");
+  if (off.oled) con("  INFO OLED answers with the rail off: back-powered via I/O (SDA/SCL pull-ups on the always-on 3V3)\n");
+  // 1.2.3: the rail is judged on VCC_SW itself. Rail-off VCC_SW is not 0 on
+  // a healthy board (fed through SDA/SCL and the OLED, ~1.2 V on the v4.2
+  // bench board), but stays well below the switched-on rail.
+  Status autoSt;
+  const char *autoTxt;
+  if (swOn < kVccSwOnMinMv) { autoSt = ST_FAIL; autoTxt = "VCC_SW does not come up"; }
+  else if (off.vccSwMv >= kVccSwOffMaxMv) { autoSt = ST_FAIL; autoTxt = "VCC_SW stays up with the rail off (Q3?)"; }
+  else { autoSt = ST_PASS; autoTxt = off.oled ? "VCC_SW follows rail; off: OLED back-powered" : "VCC_SW follows rail"; }
+  if (profileHasOled() && !oledOn && autoSt == ST_PASS) { autoSt = ST_WARN; autoTxt = "VCC_SW ok, OLED silent"; }
   Status humSt = ST_SKIP;
   if (!gAutoOnly) {
     ledsShowFirst(0x001800);   // LED 1 dim green
@@ -153,18 +253,14 @@ void tRail() {
 
 // ── I2C scan ────────────────────────────────────────────────────────────────
 void tI2c() {
-  // Idle levels before the controller drives the pins: the pull-ups are on
-  // the always-on 3V3, so both lines must read HIGH even with the rail off.
-  if (sWire) {   // release the pins from the I2C peripheral first
-    Wire.end();
-    sWire = false;
-  }
-  pinMode(PIN_I2C_SDA, INPUT);
-  pinMode(PIN_I2C_SCL, INPUT);
-  delay(2);
-  bool sdaHi = digitalRead(PIN_I2C_SDA), sclHi = digitalRead(PIN_I2C_SCL);
+  railOff();
+  const RailOffIo off = railOffIo();
+  printRailOffIo(off);
   railOn(false);
-  delay(300);
+  delay(kI2cSettleMs);
+  i2cRelease();
+  const bool sdaHi = digitalRead(PIN_I2C_SDA), sclHi = digitalRead(PIN_I2C_SCL);
+  const uint32_t vOn = readVccSwMv();
   i2cBegin();
   char found[64] = "";
   int n = 0;
@@ -178,16 +274,112 @@ void tI2c() {
       if (a == OLED_I2C_ADDR) oled = true;
     }
   }
-  con("  idle levels SDA %s SCL %s; %d device(s): %s\n", sdaHi ? "HIGH" : "LOW", sclHi ? "HIGH" : "LOW", n,
-      n ? found : "none");
+  con("  rail ON: VCC_SW %lu mV, idle levels SDA %s SCL %s; %d device(s): %s\n", (unsigned long)vOn,
+      sdaHi ? "HIGH" : "LOW", sclHi ? "HIGH" : "LOW", n, n ? found : "none");
   if (!sdaHi || !sclHi) {
-    report(ST_FAIL, "SDA %s SCL %s idle (pull-up missing / line shorted)", sdaHi ? "hi" : "LOW", sclHi ? "hi" : "LOW");
+    report(ST_FAIL, "rail on: SDA %s SCL %s idle (pull-up missing / line shorted)", sdaHi ? "hi" : "LOW",
+           sclHi ? "hi" : "LOW");
   } else if (profileHasOled() && !oled) {
-    report(ST_FAIL, "OLED 0x3C missing; found: %s", n ? found : "none");
+    report(ST_FAIL, "OLED 0x3C missing (rail on); found: %s", n ? found : "none");
   } else {
-    report(ST_PASS, "pull-ups ok; %s", n ? found : "no devices (none expected)");
+    report(ST_PASS, "pull-ups ok (rail on); %s; off: %s/%s %lumV", n ? found : "no devices",
+           off.sda ? "hi" : "lo", off.scl ? "hi" : "lo", (unsigned long)off.vccSwMv);
   }
   railOff();
+}
+
+// ── `bp`: where does VCC_SW get its rail-off voltage from? ──────────────────
+// Rail off; each row sets one group of pins, waits 300 ms, then reads VCC_SW
+// (R6/GPIO36), SDA/SCL (plain inputs) and whether 0x3C answers. The first
+// row is the pins as the previous command left them (GPIO registers read
+// without touching the pins).
+static const uint8_t kBpPins[] = {PIN_I2C_SDA, PIN_I2C_SCL, PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK, PIN_I2S_BCLK,
+                                  PIN_I2S_LRCK, PIN_I2S_DOUT, PIN_ENC_A, PIN_ENC_B, PIN_LED, PIN_POWER_CTRL};
+static void bpPinDump() {
+  con("  pins as left:");
+  for (uint8_t p : kBpPins) {
+    const bool oe = (GPIO.enable >> p) & 1, hi = (GPIO.out >> p) & 1, in = (GPIO.in >> p) & 1;
+    const uint32_t mux = REG_READ(GPIO_PIN_MUX_REG[p]);
+    const unsigned sel = GPIO.func_out_sel_cfg[p].func_sel;
+    con(" %u:%s%s%s%s", p, oe ? (sel == 256 ? (hi ? "OUT1" : "OUT0") : "PERI") : "in", (mux & FUN_PU) ? "+pu" : "",
+        (mux & FUN_PD) ? "+pd" : "", in ? "/H" : "/L");
+  }
+  con("\n");
+}
+static void bpReleaseAll() {
+  i2cRelease();
+  for (uint8_t p : {PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK, PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT, PIN_ENC_A, PIN_ENC_B})
+    pinMode(p, INPUT);
+}
+static void bpRow(const char *what, bool touch = true) {
+  if (touch) delay(300);
+  const uint32_t v = readVccSwMv();
+  bool sda, scl;
+  if (touch) {
+    pinMode(PIN_I2C_SDA, INPUT);
+    pinMode(PIN_I2C_SCL, INPUT);
+    delay(2);
+    sda = digitalRead(PIN_I2C_SDA);
+    scl = digitalRead(PIN_I2C_SCL);
+  } else {
+    sda = (GPIO.in >> PIN_I2C_SDA) & 1;
+    scl = (GPIO.in >> PIN_I2C_SCL) & 1;
+  }
+  bool ack = false;
+  int sclMv = -2;
+  if (touch) {
+    sclMv = readSclMv();
+    ack = i2cProbe(OLED_I2C_ADDR);
+    i2cRelease();
+  }
+  con("  %-34s VCC_SW %4lu mV  SDA %s SCL %s (%5d mV)  0x3C %s\n", what, (unsigned long)v, sda ? "H" : "L",
+      scl ? "H" : "L", sclMv, touch ? (ack ? "ACK" : "-") : "(not probed)");
+}
+static void bpDrive(std::initializer_list<uint8_t> pins, int mode, int level) {
+  for (uint8_t p : pins) {
+    pinMode(p, mode);
+    if (mode == OUTPUT) digitalWrite(p, level);
+  }
+}
+
+void backpowerDiag() {
+  bpPinDump();
+  con("  rail %s\n", railIsOn() ? "ON (switching it off)" : "off");
+  bpRow("as left (no pin touched)", false);
+  railOff();
+  bpReleaseAll();
+  bpRow("all released (inputs, no pulls)");
+  i2cBegin();
+  delay(300);
+  con("  %-34s VCC_SW %4lu mV  (bus idle, internal pull-ups on)\n", "Wire running", (unsigned long)readVccSwMv());
+  i2cRelease();
+  bpDrive({PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK}, OUTPUT, HIGH);
+  bpRow("SD MOSI/CS/CLK 22/23/25 driven HIGH");
+  bpDrive({PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK}, OUTPUT, LOW);
+  bpRow("SD MOSI/CS/CLK driven LOW");
+  bpReleaseAll();
+  bpDrive({PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT}, OUTPUT, HIGH);
+  bpRow("I2S BCK/LCK/DIN 17/4/16 HIGH");
+  bpReleaseAll();
+  bpDrive({PIN_ENC_A, PIN_ENC_B}, INPUT_PULLUP, 0);
+  bpRow("ENC 18/19 INPUT_PULLUP");
+  bpReleaseAll();
+  bpRow("all released again");
+  // Decay: rail on (no I2S) for 1 s, then off, VCC_SW over 3 s.
+  railOn(false);
+  delay(kI2cSettleMs);
+  con("  rail ON (1 s): VCC_SW %lu mV, SCL %d mV\n", (unsigned long)readVccSwMv(), readSclMv());
+  railOff();
+  const uint32_t t0 = millis();
+  for (uint32_t at : {2u, 20u, 50u, 100u, 300u, 1000u, 3000u}) {
+    while (millis() - t0 < at) delay(1);
+    const uint32_t v = readVccSwMv();
+    const bool sda = digitalRead(PIN_I2C_SDA), scl = digitalRead(PIN_I2C_SCL);
+    con("  off +%4lu ms: VCC_SW %4lu mV  SDA %s SCL %s (%d mV)\n", (unsigned long)at, (unsigned long)v, sda ? "H" : "L",
+        scl ? "H" : "L", readSclMv());
+  }
+  bpRow("after rail on/off, released");
+  bpReleaseAll();
 }
 
 // ── 32.768 kHz crystal ──────────────────────────────────────────────────────
