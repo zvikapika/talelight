@@ -17,7 +17,7 @@ struct Settings {
   uint8_t profile;     // Profile
   uint8_t board;       // BoardRev
   uint8_t volPct;      // tone level, % of the product's 100 % gain
-  uint8_t ledCount;    // expected strip length (0 = profile default)
+  uint8_t ledCount;    // expected strip length (0 = not set: drive 64, the most any product has)
   uint8_t detents;     // encoder clicks the operator turns each way
 };
 extern Settings gSet;
@@ -26,7 +26,7 @@ void settingsSave();
 const char *profileName(uint8_t p);
 const char *boardName(uint8_t b);
 bool parseBoard(const char *s, uint8_t *out);
-uint8_t expectedLedCount();   // gSet.ledCount or the profile default (13 / 8)
+uint8_t expectedLedCount();   // pixels the LED test drives: gSet.ledCount, or 64 when not set (1.1.0)
 float profileMaxGain();       // full-scale fraction at 100 % volume
 
 // ── Console (console.cpp) ──────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 #include "led_util.h"
 #include "touch_sense.h"   // 3.7.26: strip changes move the touch baseline (F1)
 #include "pulse_timing.h"  // 3.7.37: new-tales gap pulse
+#include "led_layout.h"    // 3.7.58: every positional pattern derives from LED_COUNT
 
 // GRB-order strip on this board, driven via I2S1 DMA -- see
 // exmachina-common-led-util's header comment for why NeoPixelBus (not
@@ -213,7 +214,7 @@ void ledTick() {
       RgbColor *buf = led.rawBuffer();
       uint16_t n = led.pixelCount();
       for (uint16_t i = 0; i < n; i++) {
-        uint16_t hue = (uint16_t)((uint32_t)i * 65536 / (n ? n : 1));
+        uint16_t hue = ledRainbowHue(i, n, 0);
         buf[i] = RgbColor(HsbColor(hue / 65536.0f, 1.0f, rampedBrightness / 255.0f));
       }
       led.tick();
@@ -350,12 +351,8 @@ static void _scanFill(uint32_t color, int startIdx, int count, bool wrap = false
   RgbColor *buf = led.rawBuffer();
   uint16_t total = led.pixelCount();
   RgbColor rgb = _toRgbDimmed(color);
-  for (uint16_t i = 0; i < total; i++) buf[i] = RgbColor(0, 0, 0);
-  for (int i = 0; i < count; i++) {
-    int idx = startIdx + i;
-    if (wrap && total) idx %= (int)total;
-    if (idx >= 0 && idx < (int)total) buf[idx] = rgb;
-  }
+  for (uint16_t i = 0; i < total; i++)
+    buf[i] = ledScanLit(i, startIdx, count, total, wrap) ? rgb : RgbColor(0, 0, 0);
   _show();   // pushes buf as-is (no active effect) and Show()s once (3.7.31: not while silent)
   // Keep _mode/_color in sync with what's actually on the strip (treating
   // the scan's colour as if it were a solid fill) so a later
@@ -368,19 +365,11 @@ static void _scanFill(uint32_t color, int startIdx, int count, bool wrap = false
 }
 
 void ledScanSingle(uint32_t color, int percent) {
-  if (percent < 0) percent = 0;
-  if (percent > 100) percent = 100;
-  int idx = (percent * led.pixelCount()) / 100;
-  if (idx >= (int)led.pixelCount()) idx = led.pixelCount() - 1;
-  _scanFill(color, idx, 1);
+  _scanFill(color, ledPercentIndex(percent, led.pixelCount()), 1);
 }
 
 void ledScanMulti(uint32_t color, int percent, int pixelCount) {
-  if (percent < 0) percent = 0;
-  if (percent > 100) percent = 100;
-  int idx = (percent * led.pixelCount()) / 100;
-  if (idx >= (int)led.pixelCount()) idx = led.pixelCount() - 1;
-  _scanFill(color, idx, pixelCount);
+  _scanFill(color, ledPercentIndex(percent, led.pixelCount()), pixelCount);
 }
 
 // Same shape as ledScanMulti but driven by a raw step counter (not a 0-100
@@ -390,20 +379,20 @@ void ledScanMulti(uint32_t color, int percent, int pixelCount) {
 // laid out over exactly one lap (e.g. firmware-update progress, which
 // needs to keep visibly moving on every single call -- with a small
 // pixel count, squeezing 100 percent values onto one lap can make the
-// scan barely move at all; not currently an issue at LED_COUNT=64, but
-// this function stays the right tool for any strip length).
+// scan barely move at all; one lap = LED_COUNT steps, 13 on the TaleLight
+// band, and this function stays the right tool for any strip length).
 void ledScanMultiStep(uint32_t color, uint32_t step, int numPixels) {
   int total = (int)led.pixelCount();
   if (total <= 0) return;
   // Wraps past the strip end so the scan keeps moving smoothly instead of
   // clipping at the last pixel each lap -- one Show() per step (3.7.23).
-  _scanFill(color, (int)(step % (uint32_t)total), numPixels, true);
+  _scanFill(color, ledScanStart(step, total), numPixels, true);
 }
 
 // 3.7.31: one frame for the silent-sync "sync in progress" blink: pixel idx
 // = (0, g, 0), every other pixel off. Straight to the NeoPixelBus (I2S1 DMA:
 // Show() hands the frame to DMA and returns; it waits only for a previous
-// frame still being clocked out, < 1 ms for 16 pixels), bypassing the
+// frame still being clocked out, < 1 ms for 13 pixels), bypassing the
 // effects, _buffer and the silent guard. Called ONLY by the blink task, and
 // only while silent mode keeps every other caller off the strip, so nothing
 // else touches the bus meanwhile -- no lock shared with the sync (SD/SPI,

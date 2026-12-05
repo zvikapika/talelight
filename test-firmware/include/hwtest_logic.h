@@ -78,6 +78,37 @@ struct Debouncer {
   int update(bool rawLevel, uint32_t nowMs);
 };
 
+// ── LED strip patterns (1.1.0) ──────────────────────────────────────────────
+// The test drives kLedMax pixels unless `leds N` sets the expected count
+// (0 = not set). Every pattern must read correctly on a SHORT strip (13 on a
+// TaleLight) when the test drives 64: nothing depends on pixels past the
+// real strip's end being there.
+static const int kLedMax = 64;
+int ledsDriven(int ledCountSetting);   // setting 1..64 -> it; 0 / junk -> kLedMax
+
+enum LedPattern : uint8_t {
+  LP_FILL,    // pixels 1..n all `fillColor`
+  LP_DOTS,    // one lit pixel in every block of 5, all moving toward the far
+              // end (pixel i lit when i % 5 == phase % 5): every pixel blinks
+              // once per 5 steps on a strip of ANY length
+  LP_COUNT,   // static count pattern: dim white; every 5th LED (5, 10, 15...)
+              // green; the LAST driven LED (n) red, but only when the count
+              // was set (`leds N`): with the 64 default a red LED would sit
+              // past the end of a shorter strip, so none is promised
+};
+static const uint32_t kLedBase   = 0x080808;   // dim white
+static const uint32_t kLedMarker = 0x001A00;   // green: every 5th LED
+static const uint32_t kLedLast   = 0x1A0000;   // red: LED n (count set)
+static const uint32_t kLedDot    = 0x101010;   // running dots
+// Colour (0xRRGGBB) of pixel i (0-based) for pattern p; n = pixels driven,
+// countSet = the operator set n with `leds N`. Pixels >= n are off.
+uint32_t ledPatternColor(LedPattern p, int i, int n, bool countSet, uint32_t phase, uint32_t fillColor);
+
+// LED verdict. colours / dots: the operator's y/n. counted = the number of
+// LEDs on the strip read off the count pattern (gotCount false = skipped).
+// expected = `leds N` (0 = not set: any count 1..64 is reported, not judged).
+Verdict evalLeds(Answer colours, Answer dots, bool gotCount, long counted, int expected);
+
 // ── Results + summary table ────────────────────────────────────────────────
 struct Result {
   uint8_t test;     // index into the test table (0xFF = unused)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "led_layout.h"   // 3.7.58: SILENT_BLINK_PIXEL = ledCentreIndex(LED_COUNT)
+
 // Your backend address lives in include/user_config.h (copy it from
 // include/user_config.h.example; docs/firebase-setup.md step 9).
 #if __has_include("user_config.h")
@@ -25,7 +27,7 @@ static_assert(!streq(TL_SITE_HOST, "your-project-id.web.app"),
 #endif
 
 #define PRODUCT_NAME     "TaleLight"
-#define FW_VERSION       "3.7.57"
+#define FW_VERSION       "3.7.58"
 
 // 3.7.19: how long the end-of-firmware-check screen ("Firmware 3.7.19" /
 // "up to date" | "check failed") and the post-OTA "Updated to 3.7.19" stay up.
@@ -765,7 +767,9 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 // silent-sync blink uses the middle pixel (SILENT_BLINK_PIXEL). The public
 // build is 13 WS2812B cut from a 60 LEDs/m strip on the LED band, so the
 // centre pixel is index 6. If your strip has a different number of LEDs,
-// set it here (led_util.cpp is fully LED_COUNT-parameterized).
+// set it here: every positional pattern (centre pixel, download scans,
+// percent position, rainbow hue spacing) derives from it through
+// led_layout.h (3.7.58, test/test_led_layout).
 #define LED_COUNT        13
 #define MAX_BRIGHTNESS   150
 #define LED_PULSE_STEP_MS   12
@@ -914,7 +918,7 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 // task on core 1 (Wi-Fi and lwIP run on core 0) at a priority above the loop
 // task, which does the sync's TLS/HTTP/SD work on core 1, so a frame is never
 // late behind it.
-#define SILENT_BLINK_PIXEL           (LED_COUNT / 2)
+#define SILENT_BLINK_PIXEL           ledCentreIndex(LED_COUNT)   // led_layout.h
 #define SILENT_TASK_CORE             1
 #define SILENT_BLINK_TASK_PRIO       5             // loop task = 1, Wi-Fi 23 / lwIP 18 / esp_timer 22 on core 0
 #define SILENT_MONITOR_TASK_PRIO     4

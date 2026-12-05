@@ -16,9 +16,13 @@ void i2cBegin();
 bool i2cProbe(uint8_t addr);
 
 // ── LED strip ───────────────────────────────────────────────────────────────
-// 64 pixels are always clocked out (2 ms per frame): pixels past the real
-// strip go nowhere, so the chase shows how long the strip physically is.
-static const uint16_t kLedMax = 64;
+// 1.1.0: the test drives expectedLedCount() pixels: `leds N`, or 64 (the most
+// any product has) when not set. Pixels past the real strip go nowhere, so
+// every pattern is chosen to read right on a SHORT strip (13 on a TaleLight)
+// while 64 are driven: colour fills, running dots in every block of 5, and a
+// static count pattern with a green marker on every 5th LED (pure logic:
+// hwt::ledPatternColor, test/test_logic). The strip object always clocks out
+// kLedMax pixels (2 ms per frame); pixels >= n are sent dark.
 static NeoPixelBus<NeoGrbFeature, NeoEsp32I2s1800KbpsMethod> sStrip(kLedMax, PIN_LED);
 static bool sStripBegun = false;
 
@@ -28,17 +32,15 @@ static void stripBegin() {
   sStripBegun = true;
 }
 static RgbColor rgb(uint32_t c) { return RgbColor((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF); }
-static void stripFill(uint32_t c, uint16_t n) {
+static void stripPattern(LedPattern p, uint16_t n, uint32_t phase, uint32_t fill) {
   stripBegin();
-  for (uint16_t i = 0; i < kLedMax; i++) sStrip.SetPixelColor(i, i < n ? rgb(c) : RgbColor(0));
+  const bool countSet = gSet.ledCount != 0;
+  for (uint16_t i = 0; i < kLedMax; i++) sStrip.SetPixelColor(i, rgb(ledPatternColor(p, i, n, countSet, phase, fill)));
   sStrip.Show();
 }
+static void stripFill(uint32_t c, uint16_t n) { stripPattern(LP_FILL, n, 0, c); }
 void ledsOff() { stripFill(0, 0); }
-void ledsShowFirst(uint32_t c) {
-  stripBegin();
-  for (uint16_t i = 0; i < kLedMax; i++) sStrip.SetPixelColor(i, i == 0 ? rgb(c) : RgbColor(0));
-  sStrip.Show();
-}
+void ledsShowFirst(uint32_t c) { stripFill(c, 1); }
 
 // Low brightness on purpose: ~10 % of full per channel (white ~6 %).
 static const uint32_t kColors[] = {0x1A0000, 0x001A00, 0x00001A, 0x101010};
@@ -54,22 +56,30 @@ static void pollColors() {
   }
   delay(5);
 }
-static void pollChase() {
-  uint32_t pos = ((millis() - sAnimT0) / 120) % (kLedMax + 8);   // 8 dark steps between laps
-  static uint32_t last = 999;
-  if (pos != last) {
-    last = pos;
-    stripBegin();
-    for (uint16_t i = 0; i < kLedMax; i++)
-      sStrip.SetPixelColor(i, i == pos ? (i == 0 ? RgbColor(0x1A, 0, 0) : RgbColor(0, 0x14, 0)) : RgbColor(0));
-    sStrip.Show();
+// Running dots: one lit LED in every block of 5, all stepping toward the far
+// end every 200 ms, so the whole strip moves at once whatever its length.
+static void pollDots() {
+  uint32_t phase = (millis() - sAnimT0) / 200;
+  static uint32_t last = 0xFFFFFFFF;
+  if (phase != last) {
+    last = phase;
+    stripPattern(LP_DOTS, expectedLedCount(), phase, 0);
   }
   delay(2);
+}
+static void pollCount() {
+  static uint32_t lastMs = 0;
+  if (millis() - lastMs >= 500) {   // static frame, re-sent in case the strip glitched
+    lastMs = millis();
+    stripPattern(LP_COUNT, expectedLedCount(), 0, 0);
+  }
+  delay(5);
 }
 
 void tLeds() {
   railOn(false);
   const uint8_t n = expectedLedCount();
+  const bool countSet = gSet.ledCount != 0;
   if (gAutoOnly) {   // nothing to measure without eyes: just exercise the bus
     stripFill(kColors[1], n);
     delay(300);
@@ -78,23 +88,30 @@ void tLeds() {
     report(ST_SKIP, "needs an operator (frames sent ok)");
     return;
   }
-  con("  Showing red / green / blue / white on the first %u LEDs (low brightness), repeating\n", n);
+  if (countSet) con("  Driving %u LEDs (set with `leds %u`)\n", n, n);
+  else con("  Driving %u LEDs (no `leds N` set; a shorter strip simply shows its own LEDs)\n", n);
+  con("  1/3 Colours: red / green / blue / white on every LED (low brightness), repeating\n");
   sAnimT0 = millis();
-  Answer colors = askYN("All LEDs cycle red, green, blue, white in that order, same colour each?", pollColors);
-  con("  Chase: one LED at a time (LED 1 red, then green) along up to %u positions\n", kLedMax);
-  sAnimT0 = millis();
+  Answer colours = askYN("Every LED cycles red, green, blue, white in that order, same colour each?", pollColors);
+  Answer dots = ANS_SKIP;
+  if (!gAbort) {
+    con("  2/3 Running dots: one lit LED in every 5, all stepping from LED 1 toward the far end\n");
+    sAnimT0 = millis();
+    dots = askYN("Dots step along the WHOLE strip, every LED lights in turn, none stuck on or dark?", pollDots);
+  }
   long counted = -1;
-  bool gotCount = gAbort ? false : askNumber("How many LEDs light up in turn per lap?", &counted, pollChase);
+  bool gotCount = false;
+  if (!gAbort) {
+    con("  3/3 Count: every LED dim white, every 5th LED (5, 10, 15 ...) GREEN");
+    if (countSet) con(", LED %u (the last expected) RED\n", n);
+    else con(" (no red last LED: no `leds N` set)\n");
+    gotCount = askNumber("How many LEDs are lit? (count the greens x 5, plus the rest)", &counted, pollCount);
+  }
   ledsOff();
   railOff();
-  Status s;
-  if (colors == ANS_NO || (gotCount && counted != n)) s = ST_FAIL;
-  else if (colors == ANS_YES && gotCount) s = ST_PASS;
-  else s = ST_SKIP;
-  char cnt[16];
-  if (gotCount) snprintf(cnt, sizeof cnt, "%ld", counted);
-  else snprintf(cnt, sizeof cnt, "-");
-  report(s, "colours %s; count %s (expected %u)", colors == ANS_YES ? "ok" : colors == ANS_NO ? "WRONG" : "-", cnt, n);
+  Verdict v = evalLeds(colours, dots, gotCount, counted, countSet ? n : 0);
+  if (countSet && gotCount && counted != n) con("  The strip shows %ld but `leds %u` expects %u\n", counted, n, n);
+  report(v.status, "%s", v.text);
 }
 
 // ── OLED (SH1106 128x64 @ 0x3C) ─────────────────────────────────────────────

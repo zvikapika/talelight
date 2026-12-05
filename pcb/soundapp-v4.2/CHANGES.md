@@ -47,7 +47,7 @@ Worst-case Vgs is about -3.0 V at an empty cell, so the -2.5 V datasheet values 
 
 | Load | Current |
 |---|---|
-| LED strip: 16 x WS2812B (LED_COUNT 16) at full white | about 0.96 A |
+| LED strip: 13 x WS2812B (TaleLight `LED_COUNT` 13 since FW 3.7.58) at full white, 60 mA each | about 0.78 A (the totals below were worked out for 16 LEDs, 0.96 A, and are kept as a conservative bound) |
 | Audio peak: PAM8403 into an 8 Ω speaker | about 0.5 A (about 1 A into 4 Ω) |
 | ESP32 Wi-Fi TX peak, plus SD and DAC | about 0.35 A |
 | **Total, max** | **about 1.8 A** |

@@ -6,7 +6,7 @@
 //
 //   node tools/publish_firmware.js --project <project-id>             # upload only
 //   node tools/publish_firmware.js --project <project-id> --activate  # upload + make it THE version
-//   node tools/publish_firmware.js --project <project-id> --version 3.7.57 --activate --no-upload
+//   node tools/publish_firmware.js --project <project-id> --version 3.7.58 --activate --no-upload
 //                                                                     # roll back / forward to an uploaded build
 // Options:
 //   --bin <path>        default firmware/.pio/build/esp32dev/firmware.bin

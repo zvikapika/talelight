@@ -269,7 +269,7 @@ light's page, so only the real light can download your tales ([security.md](secu
 
 Updating over USB always works. To update lights that are already on the shelf:
 
-1. Change the code, then **raise `FW_VERSION`** in `firmware/include/constants.h` (for example `3.7.57` → `3.7.58`).
+1. Change the code, then **raise `FW_VERSION`** in `firmware/include/constants.h` (for example `3.7.58` → `3.7.59`).
    The version is the key in the firmware store; publishing the same version twice overwrites it.
 2. Build: `cd firmware && pio run -e esp32dev`.
 3. Publish, from the repo root:
@@ -283,10 +283,10 @@ Updating over USB always works. To update lights that are already on the shelf:
    downloads it back anonymously and compares the SHA-256, writes the store entry and, with `--activate`, sets
    `tale-light/config/activeFirmware/PCBV3`. It uses your `gcloud auth login` (no key files, no npm packages).
 4. A light checks for an update on every **interactive** sync: when you hold the top for 5 seconds, and after a power-on.
-   It installs the active version whenever it differs from its own (`Firmware update 3.7.57 -> 3.7.58` and an orange
+   It installs the active version whenever it differs from its own (`Firmware update 3.7.58 -> 3.7.59` and an orange
    sweep, then `Updated to 3.7.58`). The hourly and nightly background syncs never update.
 5. **Roll back:** activate an older uploaded version:
-   `node tools/publish_firmware.js --project <project-id> --version 3.7.57 --no-upload --activate`.
+   `node tools/publish_firmware.js --project <project-id> --version 3.7.58 --no-upload --activate`.
 
 The admin console's **Firmware** tab shows the same store: upload a `.bin`, activate a version, delete old ones.
 

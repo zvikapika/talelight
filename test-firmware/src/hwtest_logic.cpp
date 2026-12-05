@@ -215,6 +215,37 @@ int Debouncer::update(bool raw, uint32_t now) {
   return -1;
 }
 
+int ledsDriven(int setting) { return setting >= 1 && setting <= kLedMax ? setting : kLedMax; }
+
+uint32_t ledPatternColor(LedPattern p, int i, int n, bool countSet, uint32_t phase, uint32_t fillColor) {
+  if (n > kLedMax) n = kLedMax;
+  if (i < 0 || i >= n) return 0;
+  switch (p) {
+    case LP_FILL: return fillColor;
+    case LP_DOTS: return (uint32_t)(i % 5) == phase % 5 ? kLedDot : 0;
+    case LP_COUNT:
+      if (countSet && i == n - 1) return kLedLast;
+      return (i + 1) % 5 == 0 ? kLedMarker : kLedBase;
+  }
+  return 0;
+}
+
+Verdict evalLeds(Answer colours, Answer dots, bool gotCount, long counted, int expected) {
+  const char *c = colours == ANS_YES ? "ok" : colours == ANS_NO ? "WRONG" : "-";
+  const char *d = dots == ANS_YES ? "ok" : dots == ANS_NO ? "WRONG" : "-";
+  char cnt[40];
+  if (!gotCount) snprintf(cnt, sizeof cnt, "count -");
+  else if (expected) snprintf(cnt, sizeof cnt, "%ld LEDs (expected %d)", counted, expected);
+  else snprintf(cnt, sizeof cnt, "%ld LEDs (no leds N set)", counted);
+  Status s;
+  if (colours == ANS_NO || dots == ANS_NO) s = ST_FAIL;
+  else if (gotCount && (counted < 1 || counted > kLedMax)) s = ST_FAIL;
+  else if (gotCount && expected && counted != expected) s = ST_FAIL;
+  else if (colours == ANS_YES && dots == ANS_YES && gotCount) s = ST_PASS;
+  else s = ST_SKIP;
+  return mk(s, "colours %s, dots %s; %s", c, d, cnt);
+}
+
 Tally tally(const Result *r, int n) {
   Tally t = {0, 0, 0, 0, 0};
   for (int i = 0; i < n; i++) {

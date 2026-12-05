@@ -110,8 +110,8 @@ the light gives one short red flash and goes back to sleep; when it's almost emp
 plug it in.
 
 **Software updates.** Each time you hold the top for 5 seconds, the light checks for a new version after fetching the
-tales (the automatic hourly and nightly checks don't). The screen shows `Firmware 3.7.57 up to date`, or
-`Firmware update 3.7.57 -> 3.7.58` with a percentage and an orange sweep, then `Updated to 3.7.58` after the restart.
+tales (the automatic hourly and nightly checks don't). The screen shows `Firmware 3.7.58 up to date`, or
+`Firmware update 3.7.58 -> 3.7.59` with a percentage and an orange sweep, then `Updated to 3.7.59` after the restart.
 `Update failed` means it keeps its current version; try again later. Updates come only from your own project
 ([firebase-setup.md §12](firebase-setup.md#12-publish-firmware-updates-to-your-lights-ota)).
 

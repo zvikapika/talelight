@@ -9,9 +9,9 @@ This is a **separate PlatformIO project**. It has no publish hook, no OTA and no
 
 Every pin comes from one header, [`include/board_pins.h`](include/board_pins.h). The header also has notes for each board revision.
 
-> **Status:** the firmware builds and the 11 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l`.
+> **Status:** the firmware builds and the 16 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l`.
 >
-> It has been run on an AudioApp 4.2 board, the board of the TaleLight build. QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so the QEMU smoke test covers only the console and the FAIL/SKIP paths. The sample output below shows the format.
+> It has been run on an AudioApp 4.2 board, the board of the TaleLight build. QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so the QEMU smoke test covers only the console and the FAIL/SKIP paths (the `leds` test stops after its first strip frame there: QEMU does not complete the I2S1 DMA). The 1.1.0 LED patterns and verdicts are covered by the host tests, not yet by a run on a board. The sample output below shows the format.
 
 ## Prerequisites
 
@@ -45,7 +45,7 @@ pio device monitor           # 115200 baud
 | `soundapp-hwtest-<ver>-factory.bin` | `esptool.py --chip esp32 --port <port> --baud 460800 write_flash 0x0 soundapp-hwtest-<ver>-factory.bin` | **erased** (the image is one block from 0x0, padded with 0xFF). Use it on fresh boards only. |
 | `soundapp-hwtest-<ver>/` (bootloader, partitions, boot_app0, firmware) | `./flash-parts.sh <port>` (writes 0x1000 / 0x8000 / 0xe000 / 0x10000) | kept |
 
-- `SHA256SUMS-<ver>` holds the checksums. The 1.0.2 images are also attached to this repo's v1.1 release.
+- `SHA256SUMS-<ver>` holds the checksums. The 1.1.0 images are also attached to this repo's v1.2 release.
 - `scripts/make_release.sh` rebuilds all of these from a clean link.
 
 ### Partition table
@@ -79,7 +79,7 @@ Commands are typed at 115200 baud and end with Enter (CR or LF). Every test prin
 | `profile tl\|tc` | TaleLight or TalkieClockie peripherals (saved) |
 | `board v3\|v4\|v4.1\|v4.2\|v4.3\|v4.4` | the revision. It changes expectations only, never pins (saved; default v4.2, the TaleLight board). |
 | `vol <0-100>` | tone level as a % of the product's 100 % gain (saved; default 40) |
-| `leds <n>` | expected strip length; 0 = profile default, 16 or 8 (saved) |
+| `leds <n>` | expected strip length, 1-64 (saved). `leds 0` = not set (the default): the LED test drives 64, the most any product has. `leds` alone runs the LED test. |
 | `detents <n>` | encoder clicks to turn each way (saved; default 5) |
 | `wifi <ssid> [pass]` | keeps the credentials in RAM only, then runs `wifi_join`. Put an SSID with spaces in quotes. The password is never printed back (the echo shows `****`). |
 | `rail on\|off` | POWER_CTRL by hand (on = soft start + I2S silence) |
@@ -104,7 +104,7 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `wifi` | | both | a scan: count, the 8 strongest, the best RSSI | ≥ 1 network, best > -80 dBm (else WARN) |
 | `wifi_join` | | both | join with the `wifi` credentials: time, IP, RSSI, channel, BSSID; then disconnect | joined within 20 s. Skipped in `all` unless credentials were set first. |
 | `oled` | H (auto: init) | TaleLight | SH1106 @0x3C: border, text and checker pattern; all white; all black; rotated 180°; then display off | the operator confirms all 4 |
-| `leds` | H | both | 64 pixels are always clocked out. Red/green/blue/white on the expected count, then a chase (LED 1 red, then green, one at a time). | colours OK, and the operator's count = the expected count (13 TaleLight / 8 TalkieClockie / `leds n`) |
+| `leds` | H | both | Drives `leds n` LEDs, or 64 when no count is set (see [LED test](#led-test-on-any-strip-length)). 1: red / green / blue / white on every LED. 2: running dots, one lit LED in every 5, all stepping toward the far end. 3: count pattern, dim white with every 5th LED green and (only with `leds n`) LED n red; the operator types how many LEDs are lit. | colours and dots OK, and a count of 1-64. With `leds n` set the count must equal n (13 on a TaleLight, 8 on a TalkieClockie); with no count set it is recorded, not judged. |
 | `tone_l` / `tone_r` / `tone_lr` | H | both | 1 kHz on L (J3) / R (J4) / both, until answered | the operator confirms |
 | `sweep` | H | both | 100 Hz → 8 kHz exponential sweep in 5 s, repeating | smooth, no rattle or dropouts |
 | `hiss` | H | both | I2S running with all-zero samples (DAC and amp un-muted) | the operator hears **no** hiss/hum (y = FAIL). On a board with the plug-in PAM8403 module (v3, v4-v4.2), a hiss that stays while the DAC is silent is most often a faulty amp module: swap in another one. |
@@ -121,6 +121,19 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `sleep_touch` | H Z | both | touch wake on T3, best effort: the Arduino 3.3 core sets the ESP32 wake threshold from its own benchmark | woken by touch |
 
 The summary ends with `TOTAL n: p PASS, f FAIL, ... -> BOARD FAILED | NO FAILURES`.
+
+### LED test on any strip length
+
+Since 1.1.0 the test drives **64 LEDs** unless `leds n` sets the count (the default was a per-product 16/13/8 before). Every pattern reads the same on a shorter strip, because pixels past the strip's end just go nowhere:
+
+| Step | 13-LED strip, no count set (64 driven) | 13-LED strip after `leds 13` |
+|---|---|---|
+| 1 colours | all 13 change red → green → blue → white | the same |
+| 2 running dots | 2-3 dots (LEDs 1/6/11, 2/7/12, 3/8/13, 4/9, 5/10) step toward the far end; every LED lights once per 5 steps | the same |
+| 3 count | 1-4 white, **5 green**, 6-9 white, **10 green**, 11-13 white: two greens = 10, plus 3 = **13**. No red: the red last LED would be LED 64. | the same, but LED 13 is **red**: the strip ends where it should |
+| verdict | `PASS colours ok, dots ok; 13 LEDs (no leds N set)` | 13 → PASS; 12 (a dead last LED) → FAIL |
+
+Use `leds 13` (TaleLight) or `leds 8` (TalkieClockie) to have the count checked; `leds 0` goes back to 64. A dark or wrong-coloured LED in step 1 or 2, or the dots stopping part-way along the strip, points to that LED or the joint before it.
 
 ### Not covered (no way to measure it from the MCU)
 
@@ -146,7 +159,7 @@ See the end of [`include/board_pins.h`](include/board_pins.h). In short:
 ## Sample output (format)
 
 ```
-soundapp hardware test firmware 1.0.2 (built Dec  3 2026 23:40:00)
+soundapp hardware test firmware 1.1.0 (built Dec  3 2026 23:40:00)
 profile talelight, board v4.2 -- wake cause 0, reset reason 1
 Type `help` for the command list, `all` to test everything.
 > all
@@ -168,14 +181,14 @@ Type `help` for the command list, `all` to test everything.
 == sleep_timer: deep sleep 5 s, timer wake
   ... deep sleep now (timer 5 s). Keep the monitor open.
 
-soundapp hardware test firmware 1.0.2 (...)
+soundapp hardware test firmware 1.1.0 (...)
 profile talelight, board v4.2 -- wake cause 4, reset reason 8
 
 == sleep_timer (after wake): cause timer, slept 5xxx ms
   => PASS  wake timer after 5xxx ms (5000 armed)
 continuing `all` at test 26/28
 ...
-SUMMARY  profile talelight, board v4.2, fw 1.0.2
+SUMMARY  profile talelight, board v4.2, fw 1.1.0
 +--------------+------+----------------------------------------------------------+
 | test         | res  | measured                                                 |
 +--------------+------+----------------------------------------------------------+

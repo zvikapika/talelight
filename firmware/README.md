@@ -1,7 +1,7 @@
-# TaleLight firmware (FW 3.7.57)
+# TaleLight firmware (FW 3.7.58)
 
 PlatformIO project for the light: Arduino core 3.3 on a classic ESP32 (Wemos/Lolin D32) via the pioarduino platform
-55.03.311. It is the product firmware 3.7.57 with three changes for this public repo:
+55.03.311. It is the product firmware 3.7.58 with three changes for this public repo:
 
 1. **Your backend:** the server address and time zone come from `include/user_config.h` (copy
    `include/user_config.h.example`; [docs/firebase-setup.md §9](../docs/firebase-setup.md#9-configure-the-firmware)).

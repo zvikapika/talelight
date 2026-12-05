@@ -1187,7 +1187,7 @@ static bool _anyDownloadThisPoll = false;
 // 2026-11-02: the purple scan barely moved on a big tale -- it sat at
 // percent*LED_COUNT/100, one pixel per 6 %). The scan now advances one pixel
 // per DL_LED_STEP_BYTES received, at most once per DL_LED_MIN_INTERVAL_MS
-// (20 Hz on a 16-pixel strip: a lap in 0.8 s at full speed), so every chunk
+// (20 Hz on the 13-pixel strip: a lap in 0.65 s at full speed), so every chunk
 // -- sub-percent included -- can move it while a fast link can't make it
 // refresh the strip more often. The OLED percent text redraws only when the
 // integer percent changes (one I2C frame per percent, as before).

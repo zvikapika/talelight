@@ -20,7 +20,9 @@ bool parseBoard(const char *s, uint8_t *out) {
   return false;
 }
 const char *profileName(uint8_t p) { return p == PROF_TALKIECLOCKIE ? "talkieclockie" : "talelight"; }
-uint8_t expectedLedCount() { return gSet.ledCount ? gSet.ledCount : (gSet.profile == PROF_TALKIECLOCKIE ? 8 : 13); }
+// 1.1.0: no per-profile default any more (16 / 13 / 8 went stale as strips changed): with no `leds N` the
+// test drives 64 pixels, the most any product has, and its patterns read right on a shorter strip.
+uint8_t expectedLedCount() { return (uint8_t)ledsDriven(gSet.ledCount); }
 float profileMaxGain() { return gSet.profile == PROF_TALKIECLOCKIE ? 0.1333f : 0.1066f; }
 
 void settingsLoad() {
@@ -72,7 +74,7 @@ static const TestDef kTests[] = {
     {"wifi", 0, tWifiScan, "Wi-Fi scan: networks + strongest RSSI"},
     {"wifi_join", 0, tWifiJoin, "join the network given with `wifi <ssid> <pass>`"},
     {"oled", F_HUMAN | F_AUTOPART | F_TL, tOled, "SH1106: pattern, white, black, 180 deg"},
-    {"leds", F_HUMAN, tLeds, "WS2812 R/G/B/W at low brightness + chase/count"},
+    {"leds", F_HUMAN, tLeds, "WS2812 colours, running dots, count (green every 5th)"},
     {"tone_l", F_HUMAN, tToneL, "1 kHz left channel (J3)"},
     {"tone_r", F_HUMAN, tToneR, "1 kHz right channel (J4)"},
     {"tone_lr", F_HUMAN, tToneLR, "1 kHz both channels"},
@@ -186,7 +188,7 @@ static void printHelp() {
   con("  profile tl|tc        TaleLight / TalkieClockie peripherals (saved)\n");
   con("  board v3|v4|v4.1|v4.2|v4.3|v4.4   board revision (saved; sets expectations)\n");
   con("  vol <0-100>          tone level in %% of the product max gain (saved)\n");
-  con("  leds <n>             expected LED count, 0 = profile default (saved)\n");
+  con("  leds <n>             expected LED count, 0 = not set: drive 64 (saved)\n");
   con("  detents <n>          encoder clicks to turn each way (saved)\n");
   con("  wifi <ssid> [pass]   set Wi-Fi credentials (RAM only) and run wifi_join; quote SSIDs with spaces\n");
   con("  rail on|off          switch POWER_CTRL by hand (on = soft start + I2S silence)\n");
@@ -263,10 +265,12 @@ static void handleLine(const char *line) {
     gSet.volPct = (uint8_t)v;
     settingsSave();
     con("  volume %u %% = %.4f of full scale\n", gSet.volPct, toneAmp(gSet.volPct));
-  } else if (!strcasecmp(c, "leds") && n > 1 && parseInt(tok[1], &v) && v >= 0 && v <= 64) {
+  } else if (!strcasecmp(c, "leds") && n > 1) {
+    // 1.1.0: `leds` alone is the LED test (it hit the usage line up to 1.0.2).
+    if (!parseInt(tok[1], &v) || v < 0 || v > 64) { con("  usage: leds <0-64>   (`leds` alone runs the LED test)\n"); return; }
     gSet.ledCount = (uint8_t)v;
     settingsSave();
-    con("  expected LEDs %u\n", expectedLedCount());
+    con(gSet.ledCount ? "  expected LEDs %u\n" : "  LED count not set: the test drives %u\n", expectedLedCount());
   } else if (!strcasecmp(c, "detents") && n > 1 && parseInt(tok[1], &v) && v >= 1 && v <= 30) {
     gSet.detents = (uint8_t)v;
     settingsSave();
@@ -288,10 +292,10 @@ static void handleLine(const char *line) {
   else if (!strcasecmp(c, "sleep")) runGroup(findTest("sleep_timer"), findTest("sleep_touch"));
   else {
     static const char *const kUsage[][2] = {
-        {"vol", "vol <0-100>"},          {"leds", "leds <0-64>"},       {"detents", "detents <1-30>"},
+        {"vol", "vol <0-100>"},          {"detents", "detents <1-30>"},
         {"tone", "tone <20-20000> [l|r|lr]"}, {"profile", "profile tl|tc"}, {"board", "board v3|v4|v4.1|v4.2|v4.3|v4.4"},
     };
-    // (`rail` and `wifi` alone are tests: the rail test / the Wi-Fi scan.)
+    // (`rail`, `wifi` and `leds` alone are tests: the rail test / the Wi-Fi scan / the LED test.)
     for (auto &u : kUsage)
       if (!strcasecmp(c, u[0])) { con("  usage: %s\n", u[1]); return; }
     uint8_t i = findTest(c);

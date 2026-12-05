@@ -173,8 +173,99 @@ static void test_results_and_summary() {
   TEST_ASSERT_NOT_NULL(strstr(gLast, "BOARD FAILED"));
 }
 
+// ── LED patterns (1.1.0): default 64 driven, every pattern reads on 13 ──────
+// What a 13-LED strip shows: pixels 0..12 of the driven pattern.
+static void test_leds_default_is_64() {
+  TEST_ASSERT_EQUAL(64, ledsDriven(0));
+  TEST_ASSERT_EQUAL(13, ledsDriven(13));
+  TEST_ASSERT_EQUAL(1, ledsDriven(1));
+  TEST_ASSERT_EQUAL(64, ledsDriven(64));
+  TEST_ASSERT_EQUAL(64, ledsDriven(65));
+  TEST_ASSERT_EQUAL(64, ledsDriven(-3));
+}
+
+static void test_leds_fill_on_13_of_64() {
+  for (int i = 0; i < 13; i++) TEST_ASSERT_EQUAL_HEX32(0x1A0000, ledPatternColor(LP_FILL, i, 64, false, 0, 0x1A0000));
+  for (int i = 0; i < 13; i++) TEST_ASSERT_EQUAL_HEX32(0x1A0000, ledPatternColor(LP_FILL, i, 13, true, 0, 0x1A0000));
+  TEST_ASSERT_EQUAL_HEX32(0, ledPatternColor(LP_FILL, 13, 13, true, 0, 0x1A0000));   // past n: dark
+  TEST_ASSERT_EQUAL_HEX32(0, ledPatternColor(LP_FILL, 64, 64, false, 0, 0x1A0000));
+}
+
+// Running dots: on the first 13 pixels, at every phase, the lit pixels are
+// the same whether 13 or 64 are driven, there are 2 or 3 of them (never 0),
+// and over 5 phases every one of the 13 lights exactly once.
+static void test_leds_dots_on_13() {
+  int seen[13] = {0};
+  for (uint32_t ph = 0; ph < 5; ph++) {
+    int lit = 0;
+    for (int i = 0; i < 13; i++) {
+      uint32_t a = ledPatternColor(LP_DOTS, i, 64, false, ph, 0);
+      TEST_ASSERT_EQUAL_HEX32(a, ledPatternColor(LP_DOTS, i, 13, true, ph, 0));
+      if (a) { lit++; seen[i]++; TEST_ASSERT_EQUAL_HEX32(kLedDot, a); }
+    }
+    TEST_ASSERT_TRUE(lit == 2 || lit == 3);
+  }
+  for (int i = 0; i < 13; i++) TEST_ASSERT_EQUAL(1, seen[i]);
+  // moves toward the far end: the dot at i in phase p is at i+1 in phase p+1
+  TEST_ASSERT_NOT_EQUAL(0, ledPatternColor(LP_DOTS, 2, 64, false, 2, 0));
+  TEST_ASSERT_NOT_EQUAL(0, ledPatternColor(LP_DOTS, 3, 64, false, 3, 0));
+  TEST_ASSERT_EQUAL_HEX32(ledPatternColor(LP_DOTS, 0, 64, false, 0, 0), ledPatternColor(LP_DOTS, 0, 64, false, 5, 0));
+}
+
+// Count pattern on 13: green at LEDs 5 and 10 (index 4, 9), dim white
+// elsewhere; LED 13 red only when `leds 13` is set; with the 64 default no
+// red anywhere on the 13 real LEDs (the red would be LED 64).
+static void test_leds_count_pattern_on_13() {
+  for (int i = 0; i < 13; i++) {
+    uint32_t def = ledPatternColor(LP_COUNT, i, 64, false, 0, 0);
+    TEST_ASSERT_EQUAL_HEX32((i == 4 || i == 9) ? kLedMarker : kLedBase, def);
+    uint32_t set = ledPatternColor(LP_COUNT, i, 13, true, 0, 0);
+    if (i == 12) TEST_ASSERT_EQUAL_HEX32(kLedLast, set);
+    else TEST_ASSERT_EQUAL_HEX32(def, set);
+  }
+  // 64 driven with no count set: markers every 5th all the way, no red
+  int greens = 0, reds = 0;
+  for (int i = 0; i < 64; i++) {
+    uint32_t c = ledPatternColor(LP_COUNT, i, 64, false, 0, 0);
+    greens += c == kLedMarker;
+    reds += c == kLedLast;
+    TEST_ASSERT_NOT_EQUAL(0, c);
+  }
+  TEST_ASSERT_EQUAL(12, greens);   // 5, 10, ... 60
+  TEST_ASSERT_EQUAL(0, reds);
+  // `leds 64`: LED 64 red; `leds 10`: the last LED is red even on a marker
+  TEST_ASSERT_EQUAL_HEX32(kLedLast, ledPatternColor(LP_COUNT, 63, 64, true, 0, 0));
+  TEST_ASSERT_EQUAL_HEX32(kLedLast, ledPatternColor(LP_COUNT, 9, 10, true, 0, 0));
+  TEST_ASSERT_EQUAL_HEX32(kLedMarker, ledPatternColor(LP_COUNT, 4, 10, true, 0, 0));
+  TEST_ASSERT_EQUAL_HEX32(0, ledPatternColor(LP_COUNT, 10, 10, true, 0, 0));
+}
+
+static void test_leds_verdict() {
+  Verdict v = evalLeds(ANS_YES, ANS_YES, true, 13, 0);   // default 64, a 13-LED strip
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "13 LEDs (no leds N set)"));
+  TEST_ASSERT_TRUE(strlen(v.text) < 58);
+  v = evalLeds(ANS_YES, ANS_YES, true, 13, 13);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "13 LEDs (expected 13)"));
+  TEST_ASSERT_EQUAL(ST_FAIL, evalLeds(ANS_YES, ANS_YES, true, 12, 13).status);   // a dead tail
+  TEST_ASSERT_EQUAL(ST_FAIL, evalLeds(ANS_NO, ANS_YES, true, 13, 0).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalLeds(ANS_YES, ANS_NO, true, 13, 0).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalLeds(ANS_YES, ANS_YES, true, 0, 0).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalLeds(ANS_YES, ANS_YES, true, 65, 0).status);
+  TEST_ASSERT_EQUAL(ST_SKIP, evalLeds(ANS_YES, ANS_SKIP, true, 13, 0).status);
+  TEST_ASSERT_EQUAL(ST_SKIP, evalLeds(ANS_YES, ANS_YES, false, -1, 13).status);
+  v = evalLeds(ANS_NO, ANS_NO, true, 64, 64);
+  TEST_ASSERT_TRUE(strlen(v.text) < 58);
+}
+
 int main(int, char **) {
   UNITY_BEGIN();
+  RUN_TEST(test_leds_default_is_64);
+  RUN_TEST(test_leds_fill_on_13_of_64);
+  RUN_TEST(test_leds_dots_on_13);
+  RUN_TEST(test_leds_count_pattern_on_13);
+  RUN_TEST(test_leds_verdict);
   RUN_TEST(test_tokenize_basic);
   RUN_TEST(test_tokenize_quotes_and_limits);
   RUN_TEST(test_mask_secrets);
