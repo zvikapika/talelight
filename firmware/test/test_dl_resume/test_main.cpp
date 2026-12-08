@@ -1,4 +1,4 @@
-// Host-side tests for FW 3.7.53 (t_f8420342): tale download with Range resume
+// Host-side tests for FW 3.7.53: tale download with Range resume
 // and fresh signed URLs (src/dl_resume.cpp), plus "a deviceState with signed
 // URLs fits the streaming parser" (src/catalog_json.cpp).
 //   pio test -e native -f test_dl_resume
@@ -331,6 +331,66 @@ static void test_signed_url_payload_fits() {
   TEST_ASSERT_TRUE(st.maxDocBytes < 2048);
 }
 
+// ── 3.7.59: the chunk buffer exists only while a body is read ──
+// The light (sd_util.cpp) passes buf == nullptr: dlRun() must take the buffer
+// after the server answered and give it back before ANY next request (Range
+// resume, fresh URL), so a TLS connect never runs next to the 32 KB block.
+struct LazyHooks : public Hooks {
+  uint8_t mem[4096];
+  bool held = false;
+  int takes = 0, gives = 0, heldAtFresh = 0;
+  bool none = false;
+  uint8_t *takeBuffer(int &len) override {
+    if (none) { len = 0; return nullptr; }
+    TEST_ASSERT_FALSE(held);
+    held = true; takes++; len = (int)sizeof(mem); return mem;
+  }
+  void giveBuffer(uint8_t *b) override { TEST_ASSERT_TRUE(b == mem); TEST_ASSERT_TRUE(held); held = false; gives++; }
+  bool freshUrl(char *out, size_t cap) override { if (held) heldAtFresh++; return Hooks::freshUrl(out, cap); }
+};
+struct WatchServer : public FakeServer {
+  LazyHooks *lh = nullptr;
+  int heldAtBegin = 0;
+  int begin(const char *url, uint32_t from) override {
+    if (lh && lh->held) heldAtBegin++;
+    return FakeServer::begin(url, from);
+  }
+};
+static void test_3759_lazy_buffer_never_held_across_a_request() {
+  // stall -> resume, close -> resume, 403 mid-file -> fresh URL -> resume
+  reset(50000, {{ST_STALL_AT, 0, 9000}, {ST_CLOSE_AT, 0, 21000}, {ST_STATUS, 403, 0}, {ST_OK, 0, 0}});
+  WatchServer w; w.data = srv.data; w.steps = srv.steps;
+  LazyHooks lh; w.lh = &lh;
+  DlReport r = dlRun("https://storage.googleapis.com/b/d/t.mp3?X-Goog-Signature=first", w, sink, lh, LIM,
+                     nullptr, 0, urlBuf, sizeof(urlBuf));
+  TEST_ASSERT_EQUAL(DLE_OK, r.end);
+  TEST_ASSERT_TRUE(sink.f == w.data);
+  TEST_ASSERT_EQUAL(0, w.heldAtBegin);
+  TEST_ASSERT_EQUAL(0, lh.heldAtFresh);
+  TEST_ASSERT_FALSE(lh.held);
+  TEST_ASSERT_EQUAL(3, lh.takes);   // one per body (3 bodies: 0-9000, 9000-21000, 21000-end)
+  TEST_ASSERT_EQUAL(lh.takes, lh.gives);
+  TEST_ASSERT_EQUAL(1, r.refreshes);
+
+  // a refused size / write failure / abort mid-body still gives it back
+  reset(20000, {});
+  WatchServer w2; w2.data = srv.data; LazyHooks l2; w2.lh = &l2;
+  sink.failWrites = true;
+  TEST_ASSERT_EQUAL(DLE_WRITE, dlRun("https://x/a", w2, sink, l2, LIM, nullptr, 0, urlBuf, sizeof(urlBuf)).end);
+  TEST_ASSERT_FALSE(l2.held); TEST_ASSERT_EQUAL(l2.takes, l2.gives);
+  reset(20000, {});
+  WatchServer w3; w3.data = srv.data; LazyHooks l3; w3.lh = &l3; l3.abortAfterProgress = 2;
+  TEST_ASSERT_EQUAL(DLE_ABORTED, dlRun("https://x/a", w3, sink, l3, LIM, nullptr, 0, urlBuf, sizeof(urlBuf)).end);
+  TEST_ASSERT_FALSE(l3.held); TEST_ASSERT_EQUAL(1, l3.gives);
+
+  // no buffer at all: a clean failure, nothing written
+  reset(20000, {});
+  WatchServer w4; w4.data = srv.data; LazyHooks l4; w4.lh = &l4; l4.none = true;
+  TEST_ASSERT_EQUAL(DLE_NO_MEM, dlRun("https://x/a", w4, sink, l4, LIM, nullptr, 0, urlBuf, sizeof(urlBuf)).end);
+  TEST_ASSERT_EQUAL(0, (int)sink.f.size());
+  TEST_ASSERT_EQUAL_STRING("no-mem", dlEndName(DLE_NO_MEM));
+}
+
 int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_content_range_parse);
@@ -344,5 +404,6 @@ int main(int, char **) {
   RUN_TEST(test_range_answers_checked);
   RUN_TEST(test_limits_abort_write);
   RUN_TEST(test_signed_url_payload_fits);
+  RUN_TEST(test_3759_lazy_buffer_never_held_across_a_request);
   return UNITY_END();
 }

@@ -59,7 +59,7 @@ bool tlClockNeedsSet(int64_t deviceNow, int64_t serverNow, int64_t maxSkewS);
 
 #define TL_CLOCK_VALID_AFTER 1704067200LL   // 2024-01-01T00:00:00Z
 
-// FW 3.7.49 (t_fb2187b2): sign the request again after this answer? True
+// FW 3.7.49: sign the request again after this answer? True
 // when the answer set the clock (clockMoved) OR the signature was made with
 // an unset clock (signTs before 2024: seconds since boot) and the clock is
 // valid now. The second case is the 2026-12-02 bug: SNTP set the clock WHILE

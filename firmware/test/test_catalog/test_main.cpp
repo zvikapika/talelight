@@ -405,7 +405,7 @@ static void test_sync_adds_downloads_orders_and_prunes() {
   TEST_ASSERT_TRUE(viewIds() == want);
 }
 
-// 3.7.48 (t_4d10d8d9): Zvika's unit -- a card holding tales from before a
+// 3.7.48: Zvika's unit -- a card holding tales from before a
 // flash erase, an unactivated light (its 401 deviceState never prunes), then
 // the first sync after the activation: every old tale goes, the one new tale
 // is downloaded, and right after that sync -- no reboot, no catalog reload --

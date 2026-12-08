@@ -1,5 +1,5 @@
 'use strict';
-// In-memory Cloud Storage stand-in for the endpoint tests (t_f8420342).
+// In-memory Cloud Storage stand-in for the endpoint tests.
 // storage().bucket(name) -> bucket with file(path).{exists, delete, copy,
 // getSignedUrl, setMetadata, save} and getFiles({prefix}). getSignedUrl
 // returns a recognisable fake V4 URL carrying the options it was asked for.
@@ -7,7 +7,7 @@ const DEFAULT_BUCKET = 'demo-project-talelight-audio';
 
 function makeStorage() {
   const objects = new Map();   // "<bucket>/<path>" -> { size, metadata }
-  const calls = { signed: [], deleted: [], copied: [] };
+  const calls = { signed: [], deleted: [], copied: [], metadata: [] };
   let failSigning = false;
   const k = (b, p) => `${b}/${p}`;
   function bucket(name = DEFAULT_BUCKET) {
@@ -24,7 +24,7 @@ function makeStorage() {
         calls.copied.push([k(name, p), k(dst.bucket.name, dst.name)]);
       },
       save: async (buf, opts) => { objects.set(k(name, p), { size: buf.length, metadata: (opts && opts.metadata) || {} }); },
-      setMetadata: async (m) => { const o = objects.get(k(name, p)); if (o) Object.assign(o.metadata, m); },
+      setMetadata: async (m) => { calls.metadata.push(k(name, p)); const o = objects.get(k(name, p)); if (o) Object.assign(o.metadata, m); },
       getSignedUrl: async (o) => {
         if (failSigning) throw new Error('signBlob denied');
         calls.signed.push({ bucket: name, path: p, ...o });
@@ -48,7 +48,7 @@ function makeStorage() {
     put: (b, p, size = 1) => objects.set(k(b, p), { size, metadata: {} }),
     has: (b, p) => objects.has(k(b, p)),
     setFailSigning: (v) => { failSigning = v; },
-    reset: () => { objects.clear(); calls.signed.length = 0; calls.deleted.length = 0; calls.copied.length = 0; failSigning = false; },
+    reset: () => { objects.clear(); calls.signed.length = 0; calls.deleted.length = 0; calls.copied.length = 0; calls.metadata.length = 0; failSigning = false; },
   };
 }
 

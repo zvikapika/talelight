@@ -1,6 +1,6 @@
 'use strict';
 // node --test test/activation_v2.test.js   (from firebase/functions)
-// FW 3.7.46 (t_075cab07): activation flow v2 at the endpoint level -- the
+// FW 3.7.46: activation flow v2 at the endpoint level -- the
 // light's activationState poll (signed, never refused, same 24 h code), the
 // owner-only code entry (deviceAuth POST) and the code changes the light sees
 // through its poll (attempt limit, admin clear). Runs the real index.js
@@ -57,7 +57,7 @@ const gcs = require('./storage_stub').makeStorage();
 const adminStub = {
   initializeApp() {},
   database: Object.assign(() => db, { ServerValue: { increment: (n) => ({ __inc: n }) } }),
-  storage: gcs.storage,   // t_f8420342: in-memory buckets (storage_stub.js)
+  storage: gcs.storage,   // in-memory buckets (storage_stub.js)
   auth: () => ({ verifyIdToken: async (t) => { if (!tokens[t]) throw new Error('bad token'); return tokens[t]; } }),
 };
 const stubs = {

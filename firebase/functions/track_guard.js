@@ -1,5 +1,5 @@
 'use strict';
-// Track-node write guard (t_7f80094b).
+// Track-node write guard.
 //
 // A track node is only meaningful with its metadata: upload writes
 // {label, fileUrl, senderName, durationSeconds, sentAt, ...} in one set().

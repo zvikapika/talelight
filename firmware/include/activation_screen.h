@@ -18,7 +18,7 @@
 // the drawing goes through common_oled_util drawLines()/drawQR() on the
 // device and in the render harness (scripts/oled_render).
 //
-// FW 3.7.50 (t_508d5500, Zvika 2026-12-02): the QR view (the light's page) is
+// FW 3.7.50 (Zvika 2026-12-02): the QR view (the light's page) is
 // the activation screen's DEFAULT view -- every wake / session start shows
 // it. Only a knob (encoder button) press shows the CODE view, for
 // ACT_CODE_VIEW_MS, then the QR comes back by itself; a press during those
@@ -33,7 +33,7 @@
 //     XXXX-XX                  <- OLED_FONT_LARGE (12x16 cells), the most legible
 // With a failed SD card the fourth line reads "the app: SD error".
 //
-// FW 3.7.51 (t_e887948d, Zvika 2026-12-02): a knob press ON the code view
+// FW 3.7.51 (Zvika 2026-12-02): a knob press ON the code view
 // switches straight back to the QR (a toggle) instead of restarting the 3 s:
 //     QR (default) --press--> code view --press OR ACT_CODE_VIEW_MS--> QR
 // (activation_state.h actClickWhileBrowsing(ASCR_ACT_TEXT) -> ACLK_SHOW_ACT_QR).

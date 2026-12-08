@@ -1,6 +1,6 @@
 'use strict';
 // The board's AMPLIFIER GAIN, per device (FW 3.7.55). soundapp PCB v4.4
-// ("AudioApp 4.4", exmachina-pcb 874ea2e) lowered the PAM8403 gain from 20 dB
+// ("AudioApp 4.4", pcb/soundapp-v4.4) lowered the PAM8403 gain from 20 dB
 // to 13 dB (R17/R18 47K). The firmware cannot detect the board, so the admin
 // sets it here; on 13 dB the light multiplies its digital gain ceiling by
 // 2.321 (+7.3 dB), so a v4.4 light plays exactly as loud as a v4.3 one.

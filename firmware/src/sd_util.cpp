@@ -116,6 +116,18 @@ static bool mountOnce() {
   return true;
 }
 
+static bool _spiBegun = false;   // 3.7.61: SPI.begin() ran this boot (sdPowerDown())
+
+void sdPowerDown() {
+  if (!_spiBegun) return;
+  // Unmount: the card gets GO_IDLE and CS is deselected (left a HIGH output;
+  // rail_power.cpp floats the SPI pins right after, bus_park.h).
+  SD.end();
+  SPI.end();
+  _spiBegun = false;
+  _sdReady = false;
+}
+
 bool setupSD() {
   SdGuardCfg gc;
   gc.maxFails = SD_GUARD_MAX_FAILS;
@@ -126,6 +138,7 @@ bool setupSD() {
   _mountTries = 0;
   const uint32_t t0 = millis();
   SPI.begin(SD_CLK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
+  _spiBegun = true;
   bool ok = mountOnce();
   if (!ok) {
     const uint32_t first = millis() - t0;
@@ -305,7 +318,7 @@ static String trackPartPath(const char *trackId) {
 // a plain heap malloc (4 KB fallback; no stack buffer, since 3.7.53 the
 // fresh-URL request can run inside a download).
 //
-// FW 3.7.53 (t_f8420342): the attempt loop is dl_resume.cpp (native-tested):
+// FW 3.7.53: the attempt loop is dl_resume.cpp (native-tested):
 // Range resume on a stall / dropped connection, and a fresh signed URL
 // (freshFn -> signed GET /trackUrl) when the audio URL expired or is refused
 // (400/401/403). The TLS client lives on the heap only while a request is
@@ -367,16 +380,21 @@ class PartFileSink : public DlSink {
  public:
   explicit PartFileSink(const char *path) : path_(path) {}
   ~PartFileSink() override { close(); }
-  bool open() { f_ = SD.open(path_, FILE_WRITE); size_ = 0; return (bool)f_; }
-  bool restart() override { close(); return open(); }
+  // 3.7.59: opened on the first write (after the server answered), kept open
+  // across Range resumes; restart() truncates.
+  bool restart() override { close(); size_ = 0; return open(); }
   bool write(const uint8_t *p, int n) override {
-    if (!f_ || f_.write(p, n) != (size_t)n) return false;
+    if (!f_ && !open()) { openFailed_ = true; LOGLN("[dl] cannot open .part"); return false; }
+    if (f_.write(p, n) != (size_t)n) return false;
     size_ += (uint32_t)n;
     return true;
   }
   uint32_t size() override { return size_; }
   void close() { if (f_) f_.close(); }
+  bool openFailed() const { return openFailed_; }
  private:
+  bool open() { f_ = SD.open(path_, FILE_WRITE); return (bool)f_; }
+  bool openFailed_ = false;
   const char *path_;
   File f_;
   uint32_t size_ = 0;
@@ -417,6 +435,22 @@ class TrackDlHooks : public DlHooks {
   void note(const char *what, int code, uint32_t have) override {
     LOGF("[dl] %s: %s (http %d) at %lu bytes\n", trackId_, what, code, (unsigned long)have);
   }
+  // 3.7.59: the chunk buffer only while a body is read (the TLS
+  // session is already up), never across a connect -- see dl_resume.h.
+  uint8_t *takeBuffer(int &len) override {
+    const uint32_t largest = ESP.getMaxAllocHeap();
+    len = DL_CHUNK_BYTES;
+    uint8_t *b = (uint8_t *)malloc(len);
+    if (!b) { len = DL_CHUNK_MIN_BYTES; b = (uint8_t *)malloc(len); }
+    if (!b) len = 0;
+    if (!logged_) {
+      logged_ = true;
+      LOGF("[dl] %s: chunk buffer %d B (largest free block %lu B with the TLS session up)\n", trackId_, len,
+           (unsigned long)largest);
+    }
+    return b;
+  }
+  void giveBuffer(uint8_t *b) override { free(b); }
  private:
   const char *trackId_;
   DownloadProgressCb cb_;
@@ -425,6 +459,7 @@ class TrackDlHooks : public DlHooks {
   DownloadAbortFn abortFn_;
   DownloadFreshUrlFn freshFn_;
   void *freshCtx_;
+  bool logged_ = false;
 };
 
 DownloadStats _dlStats;
@@ -446,20 +481,18 @@ bool downloadTrack(const char *url, const char *trackId, DownloadProgressCb cb,
   if (cb) cb(-1, 0);   // "starting download"
   if (abortFn && abortFn()) { _dlLastAborted = true; return false; }   // 3.7.32: nothing started yet
 
-  int bufLen = DL_CHUNK_BYTES;
-  uint8_t *buf = (uint8_t *)malloc(bufLen);
-  if (!buf) { bufLen = 4096; buf = (uint8_t *)malloc(bufLen); }
-  if (!buf) { LOGLN("[dl] no buffer"); return false; }
-
+  // 3.7.59: no chunk buffer and no open .part before the TLS
+  // connect -- both come after the server answered (dlRun() asks
+  // hooks.takeBuffer(); the sink opens the file on the first write), as up to
+  // 3.7.52. 3.7.53-3.7.58 malloc'ed 32 KB here and opened the file first.
   PartFileSink sink(partPath.c_str());
-  if (!sink.open()) { LOGLN("[dl] cannot open .part"); free(buf); return false; }
   HttpDlTransport transport;
   TrackDlHooks hooks(trackId, cb, freeBytes, sdFull, abortFn, freshFn, freshCtx);
   DlLimits lim = {DL_MAX_RESUMES, DL_MAX_URL_REFRESH, DL_IDLE_TIMEOUT_MS, (uint32_t)DL_MAX_BYTES};
-  DlReport rep = dlRun(url, transport, sink, hooks, lim, buf, bufLen, _freshUrl, sizeof(_freshUrl));
+  LOGF("[dl] %s: largest free block %lu B before connecting\n", trackId, (unsigned long)ESP.getMaxAllocHeap());
+  DlReport rep = dlRun(url, transport, sink, hooks, lim, nullptr, 0, _freshUrl, sizeof(_freshUrl));
   transport.end();
   sink.close();
-  free(buf);
   _dlStats.resumes = rep.resumes;
   _dlStats.refreshes = rep.refreshes;
   _dlStats.lastHttp = rep.lastHttp;
@@ -471,7 +504,7 @@ bool downloadTrack(const char *url, const char *trackId, DownloadProgressCb cb,
          rep.end == DLE_ABORTED ? "ABORTED" : "FAILED", trackId, (unsigned long)rep.bytes, (long)rep.total,
          dlEndName(rep.end), rep.lastHttp, rep.resumes, rep.refreshes);
     SD.remove(partPath.c_str());
-    if (rep.end == DLE_WRITE && sdFull && freeBytes) { *sdFull = true; *freeBytes = 0; }   // card filled up mid-file
+    if (rep.end == DLE_WRITE && sdFull && freeBytes && !sink.openFailed()) { *sdFull = true; *freeBytes = 0; }   // card filled up mid-file
     return false;
   }
 

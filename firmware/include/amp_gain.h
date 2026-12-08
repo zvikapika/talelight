@@ -1,6 +1,6 @@
 #pragma once
 // FW 3.7.55: per-device AMPLIFIER GAIN setting (admin console), for the
-// AudioApp 4.4 board (soundapp PCB v4.4, exmachina-pcb 874ea2e), whose
+// AudioApp 4.4 board (soundapp PCB v4.4, pcb/soundapp-v4.4), whose
 // PAM8403 gain was lowered from 20 dB to 13 dB (R17/R18 10K -> 47K). The
 // firmware cannot detect the board, so the admin tells it. Pure (no Arduino):
 // the gain math and the clipping guard are unit-tested on the host

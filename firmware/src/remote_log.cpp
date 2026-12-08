@@ -4,10 +4,13 @@
 #include "log_util.h"
 #include "touch_logic.h"   // touchCalReasonName()
 #include "digital_input.h" // 3.7.34: dinBootName()
+#include "board_rev.h"     // 3.7.63: boardRevName()
 #include "crash_diag.h"    // crashStageName()
 #include "tls_ca.h"        // 3.7.21
 #if TL_REMOTE_LOG
 #include <debuglog_util.h>   // not part of the public repo
+#include <WiFi.h>          // 3.7.60: the upload fallback checks the link
+#include <esp_heap_caps.h> // 3.7.60: heap before the upload (serial)
 #endif
 #include <esp_system.h>
 #include <time.h>
@@ -273,6 +276,24 @@ static const char *const kAct[] = {"polls", "poll_fails", "joins", "join_fails",
 // largest_released = after the audio was released for the retry; retried =
 // the retry ran; result: recovered (the retry played it) / failed.
 static const char *const kPlay[] = {"file", "largest", "free", "largest_released", "retried"};
+static const char *const kChg[] = {"state", "usb", "filt_mv", "raw_mv", "layout", "false_wakes", "awake_s"};   // 3.7.62
+// 3.7.63 (main.cpp boardRevLog): rev 0 le43 / 1 v44 / 2 v45 (also as the
+// "board_rev" string), amp_gain_db + charge_sense + digital_touch derived from
+// it, stored 0 = no NVS "brev" yet (derived from the 3.7.55 / 3.7.62 keys).
+static const char *const kBrev[] = {"rev", "amp_gain_db", "charge_sense", "digital_touch", "stored"};
+// 3.7.60 (remoteLogSync): a logMany POST that failed (the records stayed in
+// the ring). code = HTTP status or HTTPClient error (-1 = connect / TLS
+// handshake failed, -1000 = Wi-Fi down); tls_err = mbedTLS error of the
+// connection (-32512 = MBEDTLS_ERR_SSL_ALLOC_FAILED: no heap for the
+// handshake); free/largest_before = heap before connecting, *_conn = with the
+// TLS session up (0 = never got there); bytes / sent_bytes = body declared /
+// handed over; entries = in that POST; pending = records in the ring;
+// streak = this record and the failed uploads still waiting in the ring;
+// posts_ok = batches this sync sent before it; fallback_ok = the same batch
+// then went up the 3.7.59 way (body on the heap). sub2 bit 0 = background sync.
+static const char *const kRlog[] = {"code", "tls_err", "free_before", "largest_before", "free_conn", "largest_conn",
+                                    "bytes", "sent_bytes", "entries", "ms", "pending", "streak", "posts_ok",
+                                    "fallback_ok"};
 
 // 3.7.23 (main.cpp logDlPerf): kind "tales" = this sync's tale downloads,
 // "firmware" = one OTA image. files, kb, ms = body transfer time, kbps;
@@ -506,7 +527,24 @@ static const char *sleepEvent(uint8_t c) {
   return "other";
 }
 
-static void appendRecord(String &out, const RlRec &r, uint32_t now) {
+// 3.7.60: records render into a fixed buffer (the streamed upload's scratch)
+// instead of a String: no heap per record. Overflow marks the record as too
+// long (the library then skips it; ~600 B is the longest record).
+struct RlSink {
+  char *p;
+  size_t cap, n;
+  bool over;
+  RlSink &operator+=(const char *s) {
+    const size_t l = strlen(s);
+    if (over || n + l >= cap) { over = true; return *this; }
+    memcpy(p + n, s, l);
+    n += l;
+    p[n] = 0;
+    return *this;
+  }
+};
+
+static void appendRecord(RlSink &out, const RlRec &r, uint32_t now) {
   const char *ev = "?";
   const char *const *names = nullptr;
   uint8_t nNames = 0;
@@ -612,6 +650,21 @@ static void appendRecord(String &out, const RlRec &r, uint32_t now) {
     case RL_PLAY: ev = "play"; names = kPlay; nNames = sizeof(kPlay) / sizeof(*kPlay);
       snprintf(extra, sizeof(extra), ",\"result\":\"%s\"", r.sub ? "recovered" : "failed");
       break;
+    case RL_RLOG: ev = "rlog"; names = kRlog; nNames = sizeof(kRlog) / sizeof(*kRlog);   // 3.7.60
+      snprintf(extra, sizeof(extra), ",\"result\":\"upload_failed\",\"background\":%d", (r.sub2 & 1) ? 1 : 0);
+      break;
+    case RL_CHG: {   // 3.7.62
+      ev = "chg"; names = kChg; nNames = sizeof(kChg) / sizeof(*kChg);
+      static const char *const kWhat[] = {"boot", "usb", "state", "awake_on_usb", "off", "false_wake"};
+      const char *st = r.n > 0 ? (r.v[0] == 1 ? "charging" : r.v[0] == 2 ? "charged" : "on_battery") : "?";
+      snprintf(extra, sizeof(extra), ",\"what\":\"%s\",\"charge\":\"%s\",\"detail\":%u",
+               r.sub < sizeof(kWhat) / sizeof(*kWhat) ? kWhat[r.sub] : "other", st, (unsigned)r.sub2);
+      break;
+    }
+    case RL_BREV:   // 3.7.63
+      ev = "brev"; names = kBrev; nNames = sizeof(kBrev) / sizeof(*kBrev);
+      snprintf(extra, sizeof(extra), ",\"board_rev\":\"%s\",\"src\":\"%s\"", boardRevName(r.sub2), r.sub ? "sync" : "boot");
+      break;
     case RL_LEDTX: {
       ev = "ledtx"; names = kLedTx; nNames = sizeof(kLedTx) / sizeof(*kLedTx);
       int k = snprintf(extra, sizeof(extra), ",\"at\":\"%s\",\"led_tx_s\":\"", r.sub ? "sleep" : "minutes");
@@ -664,6 +717,57 @@ static void appendRecord(String &out, const RlRec &r, uint32_t now) {
 static bool (*sAbortFn)() = nullptr;   // 3.7.32
 void remoteLogSetAbortCheck(bool (*fn)()) { sAbortFn = fn; }
 
+#if TL_REMOTE_LOG   // the streamed upload needs the (non-public) debug-log library
+// 3.7.60: one upload batch as the streamed body's entries (debugLogEntriesStream
+// renders each twice: to count, then to send -- appendRecord is deterministic
+// for a fixed `now`). Entry k is the ev=dropped note, when there is one.
+struct RlBatch {
+  const RlRec *recs;
+  uint16_t k;
+  uint32_t now;
+  uint32_t dropped;
+};
+static size_t renderBatchEntry(uint16_t i, char *out, size_t cap, void *ctx) {
+  const RlBatch *b = (const RlBatch *)ctx;
+  if (i < b->k) {
+    RlSink s = {out, cap, 0, false};
+    appendRecord(s, b->recs[i], b->now);
+    return s.over ? cap : s.n;   // too long -> the library skips it
+  }
+  int n = snprintf(out, cap, "{\"dt\":%lu,\"metrics\":{\"ev\":\"dropped\",\"records\":%lu}}", (unsigned long)b->now,
+                   (unsigned long)b->dropped);
+  return n > 0 ? (size_t)n : 0;
+}
+
+// 3.7.60: a failed streamed logMany -> an ev=rlog record (goes up with the
+// next upload that works; with fallback_ok right away) and a GET event
+// (params/get, a GET, kept working on the lights whose POSTs never arrived).
+static void logUploadFailure(const DebugLogPostInfo &pi, uint16_t postsOk, bool fallbackOk) {
+  uint16_t pending, streak = 1;
+  portENTER_CRITICAL(&sRlMux);
+  pending = rtcCount;
+  for (uint16_t back = 1; back <= rtcCount; back++)
+    if (rtcRing[(rtcHead + REMOTE_LOG_MAX_RECORDS - back) % REMOTE_LOG_MAX_RECORDS].type == RL_RLOG) streak++;
+  portEXIT_CRITICAL(&sRlMux);
+  const int32_t v[] = {pi.code, pi.tlsErr, (int32_t)pi.freeBefore, (int32_t)pi.largestBefore,
+                       (int32_t)pi.freeConnected, (int32_t)pi.largestConnected, (int32_t)pi.bytes,
+                       (int32_t)pi.sentBytes, pi.entries, (int32_t)pi.ms, pending, streak, postsOk,
+                       fallbackOk ? 1 : 0};
+  remoteLogAdd(RL_RLOG, 0, sAbortFn ? 1 : 0, v, sizeof(v) / sizeof(*v));
+  char msg[220];
+  snprintf(msg, sizeof(msg),
+           "rlog upload failed: http %d tls %d heap %u/%u before, %u/%u tls up, %u/%u B, %u entries, %u ms, "
+           "%u pending, streak %u, fallback %s, %s",
+           pi.code, pi.tlsErr, (unsigned)pi.freeBefore, (unsigned)pi.largestBefore, (unsigned)pi.freeConnected,
+           (unsigned)pi.largestConnected, (unsigned)pi.sentBytes, (unsigned)pi.bytes, (unsigned)pi.entries,
+           (unsigned)pi.ms, (unsigned)pending, (unsigned)streak, fallbackOk ? "ok" : "failed",
+           sAbortFn ? "background" : "interactive");
+  const bool sentEv = debugEvent(REMOTE_LOG_SUITE, msg, "warn");
+  LOGF("[rlog] %s -> event %s\n", msg, sentEv ? "sent" : "FAILED too");
+}
+
+#endif
+
 bool remoteLogSync(bool interactive) {
   if (rtcMagic != RL_MAGIC) return false;
   if (sAbortFn && sAbortFn()) return false;   // 3.7.32: aborted sync -- records stay for the next one
@@ -687,6 +791,7 @@ bool remoteLogSync(bool interactive) {
     portEXIT_CRITICAL(&sRlMux);
     return false;
   }
+#if TL_REMOTE_LOG
   if (rtcCount == 0) return true;
 
   // 3.7.26: in batches of REMOTE_LOG_UPLOAD_BATCH, oldest first; each batch
@@ -694,6 +799,18 @@ bool remoteLogSync(bool interactive) {
   // stopped arriving at all, and a failed upload kept it full for good).
   // 3.7.31: each batch is copied out under the ring lock, then serialised and
   // posted without it (records added meanwhile are newer: they stay).
+  // 3.7.60: streamed (debuglog-util v1.4.0 debugLogEntriesStream): the TLS
+  // connection is opened first and every record is rendered into a static
+  // scratch while it is sent, so no body sits on the heap during the
+  // handshake. Up to 3.7.59 the batch was built as a String plus the
+  // library's std::string copy (~4-8 KB each) BEFORE the connect. On 3.7.54+
+  // two lights' uploads stopped arriving a few syncs after the update while
+  // their params/get (a GET, no body, same TLS) kept working (one
+  // pre-OTA sync got one batch of 10 through, then no second one); a
+  // body-sized heap squeeze in the handshake fits that (as with 3.7.25's
+  // full ring), but was not seen on a device. A
+  // failed POST is therefore recorded (ev=rlog: HTTP / TLS error, heap before
+  // the connect and with the session up) and reported at once with a GET event.
   uint16_t sent = 0, posts = 0;
   bool ok = true;
   static RlRec batch[REMOTE_LOG_UPLOAD_BATCH];   // loop task only
@@ -708,36 +825,55 @@ bool remoteLogSync(bool interactive) {
     uint16_t start = (uint16_t)((rtcHead + REMOTE_LOG_MAX_RECORDS - left) % REMOTE_LOG_MAX_RECORDS);
     for (uint16_t i = 0; i < k; i++) batch[i] = rtcRing[(start + i) % REMOTE_LOG_MAX_RECORDS];
     portEXIT_CRITICAL(&sRlMux);
-    bool last = k == left;
-    String body;
-    body.reserve(k * 360 + 96);
-    body += "[";
-    for (uint16_t i = 0; i < k; i++) {
-      if (i) body += ",";
-      appendRecord(body, batch[i], now);
-    }
-    if (last && dropped) {   // say so if the ring overflowed since the last upload
-      char buf[96];
-      snprintf(buf, sizeof(buf), ",{\"dt\":%lu,\"metrics\":{\"ev\":\"dropped\",\"records\":%lu}}",
-               (unsigned long)now, (unsigned long)dropped);
-      body += buf;
-    }
-    body += "]";
-#if TL_REMOTE_LOG
-    ok = debugLogEntriesJson(REMOTE_LOG_SUITE, body.c_str());
-#else
-    ok = false;
-#endif
+    const bool last = k == left;
+    RlBatch b = {batch, k, now, last ? dropped : 0};
+    const uint16_t n = (uint16_t)(k + (b.dropped ? 1 : 0));   // + ev=dropped if the ring overflowed since the last upload
+    LOGF("[rlog] upload %u of %u records: heap free %u, largest %u before the connect\n", k, left,
+         (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    ok = debugLogEntriesStream(REMOTE_LOG_SUITE, n, renderBatchEntry, &b);
     posts++;
-    LOGF("[rlog] upload %u of %u records (%u B) session=%s -> %s\n", k, left, body.length(), sSession,
-         ok ? "OK" : "FAILED (kept)");
-    if (!ok) break;
+    const DebugLogPostInfo pi = debugLogLastPost();   // a copy: the fallback below overwrites it
+    LOGF("[rlog] -> %s: http %d, tls %d, %u/%u B, %u entries, %u ms, heap %u/%u with TLS up, session=%s\n",
+         ok ? "OK" : "FAILED", pi.code, pi.tlsErr, (unsigned)pi.sentBytes, (unsigned)pi.bytes,
+         (unsigned)pi.entries, (unsigned)pi.ms, (unsigned)pi.freeConnected, (unsigned)pi.largestConnected, sSession);
+    if (!ok) {
+      // Fallback: the same batch the 3.7.59 way (whole body on the heap,
+      // debugLogEntriesJson). If only this works, the streamed path is what
+      // broke; if both fail, the ev=rlog numbers say why.
+      bool fb = false;
+      char *one = (char *)malloc(DEBUGLOG_ENTRY_MAX);   // freed before the POST
+      if (one && WiFi.status() == WL_CONNECTED && !(sAbortFn && sAbortFn())) {
+        String body;
+        body.reserve(k * 360 + 96);
+        body += "[";
+        for (uint16_t i = 0, kept = 0; i < n; i++) {
+          const size_t len = renderBatchEntry(i, one, DEBUGLOG_ENTRY_MAX, &b);
+          if (!len || len >= DEBUGLOG_ENTRY_MAX) continue;
+          if (kept++) body += ",";
+          body += one;
+        }
+        body += "]";
+        free(one);
+        one = nullptr;
+        fb = debugLogEntriesJson(REMOTE_LOG_SUITE, body.c_str());
+        LOGF("[rlog] fallback (body on the heap, %u B) -> %s, http %d, tls %d\n", body.length(), fb ? "OK" : "FAILED (kept)",
+             debugLogLastPost().code, debugLogLastPost().tlsErr);
+      }
+      free(one);   // nullptr after a fallback POST; set when it never ran
+      ok = fb;
+      if (!ok) { logUploadFailure(pi, (uint16_t)(posts - 1), false); break; }
+    }
     portENTER_CRITICAL(&sRlMux);
     rtcCount = rtcCount >= k ? (uint16_t)(rtcCount - k) : 0;   // the oldest k are acknowledged
     if (last && rtcDropped == dropped) rtcDropped = 0;
     portEXIT_CRITICAL(&sRlMux);
+    if (pi.code != 200) logUploadFailure(pi, (uint16_t)(posts - 1), true);   // after the ack: can't push out a sent record's slot
     sent = (uint16_t)(sent + k);
   }
   LOGF("[rlog] %u records in %u POSTs, %u left, %lu ms\n", sent, posts, rtcCount, (unsigned long)(millis() - t0));
   return ok;
+#else
+  (void)t0;
+  return false;   // unreachable: the compiled-out client discards the records above
+#endif
 }

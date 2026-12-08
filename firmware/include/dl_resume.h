@@ -1,5 +1,5 @@
 #pragma once
-// FW 3.7.53 (t_f8420342): tale download with Range resume and fresh signed
+// FW 3.7.53: tale download with Range resume and fresh signed
 // URLs. Pure (no Arduino): sd_util.cpp plugs in the HTTPClient transport and
 // the SD .part file, native tests (test/test_dl_resume) a scripted server.
 //
@@ -65,6 +65,17 @@ class DlHooks {
   // A fresh URL for this tale into out (NUL-terminated). false = none.
   virtual bool freshUrl(char *out, size_t cap) { (void)out; (void)cap; return false; }
   virtual void note(const char *what, int code, uint32_t have) { (void)what; (void)code; (void)have; }
+  // 3.7.59: the chunk buffer for ONE response body, when dlRun()
+  // is called with buf == nullptr. Taken only after a 200/206 arrived (the TLS
+  // session and its two 16 KB record buffers already exist), given back
+  // before the next request (Range resume, fresh-URL request). 3.7.53-3.7.58
+  // malloc'ed the 32 KB buffer BEFORE connecting; on the light the largest
+  // free block after the deviceState parse is ~36 KB (ev=cat), so it took
+  // that block before mbedTLS needed its two ~16.7 KB record buffers, and no
+  // new tale downloaded in the field. Up to 3.7.52 the buffer
+  // came after the GET, as here. nullptr / len <= 0 = none.
+  virtual uint8_t *takeBuffer(int &len) { len = 0; return nullptr; }
+  virtual void giveBuffer(uint8_t *buf) { (void)buf; }
 };
 
 struct DlLimits {
@@ -77,6 +88,7 @@ struct DlLimits {
 enum DlEnd : uint8_t {
   DLE_OK, DLE_ABORTED, DLE_HTTP, DLE_GONE, DLE_REFUSED, DLE_WRITE, DLE_TOO_BIG,
   DLE_STALLED, DLE_BAD_RANGE,
+  DLE_NO_MEM,   // 3.7.59: no chunk buffer (hooks.takeBuffer() gave none)
 };
 const char *dlEndName(DlEnd e);
 
@@ -91,7 +103,8 @@ struct DlReport {
   uint32_t bodyMs;      // first response to last byte
 };
 
-// buf: the chunk buffer; urlBuf: where fresh URLs go (cur URL may point
-// into it afterwards, so it must outlive the call).
+// buf: the chunk buffer (caller-owned), or nullptr = per body from
+// hooks.takeBuffer()/giveBuffer() (3.7.59, the light); urlBuf: where fresh
+// URLs go (cur URL may point into it afterwards, so it must outlive the call).
 DlReport dlRun(const char *url, DlTransport &t, DlSink &s, DlHooks &h, const DlLimits &lim,
                uint8_t *buf, int bufLen, char *urlBuf, size_t urlCap);

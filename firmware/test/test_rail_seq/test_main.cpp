@@ -4,7 +4,7 @@
 //
 // A recorder RailHw with a fake millisecond clock logs every step; an RC model
 // of the v4.3 /MUTE_N network (R19 100K from VCC_SW, C15 1 uF, R20 1M to GND,
-// D1 + R22 100R to POWER_CTRL; exmachina-pcb soundapp/v4.3/CHANGES.md) driven
+// D1 + R22 100R to POWER_CTRL; the soundapp v4.3 PCB change notes) driven
 // by the recorded POWER_CTRL waveform (20 kHz PWM ramp included) gives the
 // moments the amp's SHDN and the DAC's XSMT release.
 #include <unity.h>
@@ -18,7 +18,7 @@
 // ── recorder ────────────────────────────────────────────────────────────────
 enum Op {
   OP_DELAY, OP_PWM_BEGIN, OP_PWM_WRITE, OP_PWM_END_HIGH, OP_PIN_HIGH, OP_PIN_LOW, OP_PIN_RELEASE,
-  OP_BROWNOUT, OP_LED_FORCE, OP_STAGE, OP_I2S_START, OP_I2S_STOP, OP_FADE_STOP, OP_ON_STEP,
+  OP_BROWNOUT, OP_LED_FORCE, OP_STAGE, OP_I2S_START, OP_I2S_STOP, OP_FADE_STOP, OP_ON_STEP, OP_PARK,
 };
 struct Ev { double tMs; Op op; uint32_t arg; };
 
@@ -50,11 +50,12 @@ static bool rI2sStart(void *) { R.log(OP_I2S_START); R.now += R.i2sStartCostMs; 
 static bool rPlaying(void *) { return R.playing; }
 static void rFadeStop(void *, uint32_t ms) { R.log(OP_FADE_STOP, ms); R.now += R.fadeCostMs; R.playing = false; }
 static void rI2sStop(void *) { R.log(OP_I2S_STOP); R.i2s = false; }
+static void rPark(void *) { R.log(OP_PARK); }   // 3.7.61
 static void onStep() { R.log(OP_ON_STEP); R.now += 0.6; }   // one 16-px frame
 
 static const RailHw HW = {nullptr,   rNow,     rDelay,     rPwmBegin, rPwmWrite, rPwmEndHigh,
                           rPinHigh,  rPinLow,  rPinRelease, rBrownout, rLedForce, rStage,
-                          rI2sOn,    rI2sStart, rPlaying,  rFadeStop, rI2sStop};
+                          rI2sOn,    rI2sStart, rPlaying,  rFadeStop, rI2sStop,  rPark};
 
 // The firmware's values (constants.h).
 static const RailTiming T = {150, 75, 1023, 1500, 20, 30, 50, 40, 5};
@@ -288,8 +289,9 @@ void test_off_never_on_is_instant(void) {
   TEST_ASSERT_EQUAL_UINT32(0, r.totalMs);
   TEST_ASSERT_EQUAL(0, count(OP_DELAY));
   TEST_ASSERT_EQUAL(0, count(OP_STAGE));
-  TEST_ASSERT_EQUAL(OP_PIN_LOW, R.ev[0].op);
-  TEST_ASSERT_EQUAL(OP_PIN_RELEASE, R.ev[1].op);
+  TEST_ASSERT_EQUAL(OP_PARK, R.ev[0].op);   // 3.7.61: pins parked even if the rail was never on
+  TEST_ASSERT_EQUAL(OP_PIN_LOW, R.ev[1].op);
+  TEST_ASSERT_EQUAL(OP_PIN_RELEASE, R.ev[2].op);
 }
 
 // The v4.3 mute is fully engaged (/MUTE_N < 0.4 V) long before the pin is released.
@@ -343,8 +345,41 @@ void test_restart_rail_off_no_wait(void) {
   bool on = false;
   RailOffResult r = railSeqOff(HW, T, on, false);
   TEST_ASSERT_EQUAL_UINT32(0, r.totalMs);
-  TEST_ASSERT_EQUAL(OP_PIN_LOW, R.ev[0].op);
+  TEST_ASSERT_EQUAL(OP_PARK, R.ev[0].op);
+  TEST_ASSERT_EQUAL(OP_PIN_LOW, R.ev[1].op);
   TEST_ASSERT_EQUAL(-1, find(OP_PIN_RELEASE));
+}
+
+// 3.7.61 (bus_park.h): on every rail-off path the switched-rail pins are
+// parked exactly once, after the I2S driver is gone (its pins are parked) and
+// before POWER_CTRL goes LOW (no pin drives a device while its rail falls).
+static void checkParkOrder(bool playing, bool release) {
+  reset();
+  bool on = false;
+  railSeqOn(HW, T, on, nullptr);
+  R.ev.clear();
+  R.playing = playing;
+  railSeqOff(HW, T, on, release);
+  TEST_ASSERT_EQUAL(1, count(OP_PARK));
+  const int park = find(OP_PARK), stop = find(OP_I2S_STOP), low = find(OP_PIN_LOW);
+  TEST_ASSERT_TRUE(stop >= 0 && stop < park);
+  TEST_ASSERT_TRUE(park < low);
+  if (playing) TEST_ASSERT_TRUE(find(OP_FADE_STOP) < park);
+  // no switch-on step after the park
+  for (int i = park; i < (int)R.ev.size(); i++)
+    TEST_ASSERT_TRUE(R.ev[i].op != OP_PIN_HIGH && R.ev[i].op != OP_PWM_BEGIN && R.ev[i].op != OP_I2S_START);
+}
+void test_park_sleep_idle(void) { checkParkOrder(false, true); }
+void test_park_sleep_playing(void) { checkParkOrder(true, true); }
+void test_park_restart_idle(void) { checkParkOrder(false, false); }
+void test_park_restart_playing(void) { checkParkOrder(true, false); }
+
+// Switch-on never parks (re-init happens in the callers after the ramp).
+void test_on_never_parks(void) {
+  reset();
+  bool on = false;
+  railSeqOn(HW, T, on, onStep);
+  TEST_ASSERT_EQUAL(0, count(OP_PARK));
 }
 
 // A whole wake: I2S runs only while the rail is on, every cycle.
@@ -387,5 +422,10 @@ int main(int, char **) {
   RUN_TEST(test_restart_while_playing_fades_first);
   RUN_TEST(test_restart_rail_off_no_wait);
   RUN_TEST(test_cycles_i2s_only_with_rail);
+  RUN_TEST(test_park_sleep_idle);
+  RUN_TEST(test_park_sleep_playing);
+  RUN_TEST(test_park_restart_idle);
+  RUN_TEST(test_park_restart_playing);
+  RUN_TEST(test_on_never_parks);
   return UNITY_END();
 }

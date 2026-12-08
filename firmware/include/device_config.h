@@ -17,6 +17,7 @@
 #include "catalog_json.h"
 #include "digital_input.h"   // 3.7.34: TouchInputCfg
 #include "amp_gain.h"        // 3.7.55: ampGainDb
+#include "board_rev.h"       // 3.7.63: boardRev
 
 enum DevCfgKind : uint8_t {
   DEVCFG_NONE = 0,       // no usable value (missing / unparsable / wrong type)
@@ -88,3 +89,11 @@ uint16_t dsConfigPressDropX10(const DsConfig &cfg);
 // cfg.present). Keys missing (a server before 3.7.34) or junk keep the
 // current value (cur) field by field; the debounce is clamped (dinClampDebounce()).
 TouchInputCfg dsConfigInputCfg(const DsConfig &cfg, const TouchInputCfg &cur);
+
+// 3.7.63: the board revision (board_rev.h) decides the per-board settings. When
+// the deviceState config carries "boardRev", this overwrites the derived keys
+// in `cfg` -- ampGainDb (13 on v44/v45, else 20), chargeSense (v45 only) and,
+// on v45, touchInput digital (GPIO15 is the USB sense there) -- so the
+// existing per-key apply code (3.7.55 / 3.7.62 / 3.7.34) does the rest.
+// No boardRev (a server before 3.7.63): cfg unchanged. Returns cfg.hasBoardRev.
+bool dsConfigApplyBoardRev(DsConfig &cfg);

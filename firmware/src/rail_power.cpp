@@ -28,10 +28,16 @@
 #include "brownout_guard.h"   // 3.7.22
 #include "led_util.h"         // 3.7.41: ledForceNextFrame()
 #include "audio_util.h"       // 3.7.44: I2S silence / quiet-down
+#include "bus_park.h"         // 3.7.61: switched-rail pins parked at rail-off
+#include "sd_util.h"          // 3.7.61: sdPowerDown()
+#include "encoder_util.h"     // 3.7.61: encoderPark()
+#include <Wire.h>
 #include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #include <esp_system.h>       // esp_register_shutdown_handler()
 
 static bool sRailOn = false;
+static bool sIsolated = false;   // 3.7.61: RTC pads of the plan isolated (deep sleep only)
 
 // ledcWrite() maps duty >= 2^res - 1 to 2^res = constantly high (core 3.x).
 static const uint32_t kFull = (1UL << RAIL_PWM_RES_BITS) - 1;
@@ -86,13 +92,40 @@ static bool hwPlaying(void *) { return audioTaleRunning(); }
 static void hwFadeStop(void *, uint32_t ms) { audioFadeStopForRailOff(ms); }
 static void hwI2sStop(void *) { audioI2sStop(); }
 
+// 3.7.61: bus_park.h. Drivers first (the OLED is already off: every sleep
+// path calls screenOff() before; Wire.end() also drops the internal pull-ups
+// Wire.begin() set), then the pins. PARK_FLOAT: pinMode(INPUT) hands the pin
+// back from any bus (periman) with both pulls off, then GPIO_MODE_DISABLE cuts
+// the input buffer too (SCL rests at a mid level with the rail off: pull-up
+// R8 to VCC into the unpowered OLED).
+static void hwParkPins(void *) {
+  Wire.end();
+  sdPowerDown();
+  encoderPark();
+  size_t n = 0;
+  const ParkPin *p = busParkPins(&n);
+  for (size_t i = 0; i < n; i++) {
+    const gpio_num_t g = (gpio_num_t)p[i].gpio;
+    if (p[i].how == PARK_LOW) {
+      pinMode(p[i].gpio, OUTPUT);
+      digitalWrite(p[i].gpio, LOW);
+    } else {
+      pinMode(p[i].gpio, INPUT);
+      gpio_pullup_dis(g);
+      gpio_pulldown_dis(g);
+      gpio_set_direction(g, GPIO_MODE_DISABLE);
+    }
+  }
+}
+
 static const RailHw kHw = {
     nullptr,  hwNow,      hwDelay,     hwPwmBegin, hwPwmWrite, hwPwmEndHigh,
     hwPinHigh, hwPinLow,  hwPinRelease, hwBrownout, hwLedForce, hwStage,
-    hwI2sOn,  hwI2sStart, hwPlaying,   hwFadeStop, hwI2sStop,
+    hwI2sOn,  hwI2sStart, hwPlaying,   hwFadeStop, hwI2sStop,  hwParkPins,
 };
 
 void railSoftOn(void (*onStep)()) {
+  if (sIsolated) railParkReleaseHolds();   // never expected (rail-off = sleep / restart), but safe
   RailOnResult r = railSeqOn(kHw, kTiming, sRailOn, onStep);
   if (r.already) return;
   LOGF("[rail] on (soft start %lu ms%s, brownout held %lu ms more); I2S silence %s %lu ms after fully on%s\n",
@@ -107,6 +140,27 @@ void railOff() {
     LOGF("[rail] off: audio quiet %lu ms%s, LOW held %lu ms, total %lu ms\n", (unsigned long)r.quietMs,
          r.faded ? " (playback faded out)" : "", (unsigned long)(r.wasOn ? RAIL_OFF_LOW_HOLD_MS : 0),
          (unsigned long)r.totalMs);
+  // 3.7.61: railOff() always leads into deep sleep: isolate the RTC-capable
+  // parked pads (pulls off, pad disabled, held through the sleep).
+  if (!sIsolated) {
+    size_t n = 0;
+    const ParkPin *p = busParkPins(&n);
+    for (size_t i = 0; i < n; i++)
+      if (p[i].rtcIsolate) rtc_gpio_isolate((gpio_num_t)p[i].gpio);
+    sIsolated = true;
+    LOGLN("[rail] switched-rail pins parked (I2C/SD/I2S/encoder undriven, no pull; LED data LOW)");
+  }
+}
+
+void railParkReleaseHolds() {
+  size_t n = 0;
+  const ParkPin *p = busParkPins(&n);
+  for (size_t i = 0; i < n; i++) {
+    if (!p[i].rtcIsolate) continue;
+    rtc_gpio_hold_dis((gpio_num_t)p[i].gpio);
+    rtc_gpio_deinit((gpio_num_t)p[i].gpio);   // pad back to the digital GPIO matrix
+  }
+  sIsolated = false;
 }
 
 bool railIsOn() { return sRailOn; }

@@ -7,7 +7,7 @@
   },
   "main": "index.js",
   "scripts": {
-    "test": "node --test test/hw_id.test.js test/device_auth.test.js test/content_disposition.test.js test/touch_sensitivity.test.js test/touch_input.test.js test/track_guard.test.js test/screen_rotation.test.js test/deleted_device.test.js test/activation_v2.test.js test/private_audio.test.js test/p0c.test.js test/amp_gain.test.js test/tl_config.test.js",
+    "test": "node --test test/hw_id.test.js test/device_auth.test.js test/content_disposition.test.js test/touch_sensitivity.test.js test/touch_input.test.js test/track_guard.test.js test/screen_rotation.test.js test/deleted_device.test.js test/activation_v2.test.js test/private_audio.test.js test/p0c.test.js test/amp_gain.test.js test/charge_sense.test.js test/board_rev.test.js test/tl_config.test.js",
     "serve": "firebase emulators:start --only functions,hosting"
   },
   "dependencies": {

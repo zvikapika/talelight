@@ -1,4 +1,4 @@
-// FW 3.7.48 (t_4d10d8d9): the no-tales guidance screen -- its rows, the
+// FW 3.7.48: the no-tales guidance screen -- its rows, the
 // short press (knob click / touch tap) that shows it for 2.5 s, the way back
 // to the QR, and the hold-to-sync that still works on both screens.
 //   pio test -e native -f test_guide_screen -v

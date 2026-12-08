@@ -1,4 +1,4 @@
-// FW 3.7.45 (t_6d2ac9fa): the activation state survives resets; every wake
+// FW 3.7.45: the activation state survives resets; every wake
 // of an unactivated light shows the activation TEXT view first, the waking
 // click doesn't toggle, later clicks / taps do.
 //   pio test -e native -f test_activation_state -v

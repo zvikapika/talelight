@@ -10,6 +10,7 @@
 #include "touch_sense.h"
 #include "common_connect_util.h"
 #include "common_debug_util.h"   // the shared console mechanism
+#include "rail_bench.h"          // 3.7.61: railpark
 
 static char _line[DEBUG_CMD_BUF_LEN];
 
@@ -249,6 +250,14 @@ static void cmdWifi(const char* arg) {
 }
 
 // ── Command table ───────────────────────────────────────────────────────────
+static void cmdRailPark(const char*) { railParkBench(); }   // 3.7.61, never returns
+void consoleRequestSleep(uint32_t s);                       // main.cpp (3.7.61)
+static void cmdSleep(const char* arg) {
+  const long s = arg && *arg ? atol(arg) : 0;
+  consoleRequestSleep(s > 0 ? (uint32_t)s : 0);
+  LOGF("sleep requested (timer %s)\n", s > 0 ? arg : "as planned");
+}
+
 static const DebugCommand _commands[] = {
   { "touch",    cmdTouch,    "touch baseline/thresholds now + last pre-sleep measurement" },
   { "wifi",     cmdWifi,     "[forget]  stored network + cached DHCP lease; 'forget' = next connect does DHCP" },
@@ -264,6 +273,8 @@ static const DebugCommand _commands[] = {
   { "fab",      cmdFab,      "<n>  bench: add n synthetic tales (~fab-*, kept through syncs)" },
   { "unfab",    cmdUnfab,    "bench: remove all synthetic tales" },
   { "bench",    cmdBench,    "[steps]  time browse knob steps (catalog reads)" },
+  { "railpark", cmdRailPark, "bench: VCC_SW with the rail off, unparked vs parked pins (3.7.61); then restarts" },
+  { "sleep",    cmdSleep,    "[s]  deep sleep now through the normal sleep path; s > 0 = timer wake after s seconds" },
 };
 
 void sdConsoleInit() {

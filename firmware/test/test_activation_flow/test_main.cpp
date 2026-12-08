@@ -1,4 +1,4 @@
-// FW 3.7.46 (t_075cab07): the activation session of an unactivated light --
+// FW 3.7.46: the activation session of an unactivated light --
 // click paths a-e, the waking click, the 5 s poll + "Activated!", expiry by
 // the light's own clock, and background syncs that never light the screen.
 //   pio test -e native -f test_activation_flow -v
@@ -292,7 +292,7 @@ static void test_status_screens() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-//  3.7.48 (t_4d10d8d9): the poll runs on EVERY path that shows the code
+//  3.7.48: the poll runs on EVERY path that shows the code
 // ══════════════════════════════════════════════════════════════════════════
 // A model of main.cpp's actSessionTick() + actExec() around the pure
 // actLoopStep(): the loop task joins (JOIN_MS) and polls (POLL_MS, blocking)

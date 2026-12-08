@@ -29,6 +29,12 @@ void railSoftOn(void (*onStep)() = nullptr);
 // just the LOW -> INPUT part, no hold.
 void railOff();
 
+// 3.7.61: release the deep-sleep isolation railOff() put on the RTC-capable
+// switched-rail pins (bus_park.h). Called at the top of setup() on every
+// boot, before anything touches I2C / SD / I2S (the hold survives deep
+// sleep AND esp_restart(); only a power-on / EN reset clears it).
+void railParkReleaseHolds();
+
 bool railIsOn();
 
 // 3.7.44: register the esp_restart() shutdown handler (call once, early in

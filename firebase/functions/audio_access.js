@@ -1,5 +1,5 @@
 'use strict';
-// Private audio + public firmware (t_f8420342).
+// Private audio + public firmware.
 //
 // gs://<project-id>-talelight-audio      AUDIO, private: no allUsers grant. Objects
 //                                     <deviceId>/<trackId>.mp3. Reachable only
@@ -43,7 +43,7 @@ function internalFileUrl(objectPath) {
 }
 
 // Object path of a stored track reference: gs://<audio bucket>/<p> (current)
-// or https://storage.googleapis.com/<audio bucket>/<p> (pre-t_f8420342).
+// or https://storage.googleapis.com/<audio bucket>/<p> (earlier).
 // null for anything else.
 function objectPathFromRef(ref) {
   if (typeof ref !== 'string' || !ref) return null;

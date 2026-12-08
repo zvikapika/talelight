@@ -1,5 +1,5 @@
 #pragma once
-// FW 3.7.45 (t_6d2ac9fa): the activation state survives every reset, and the
+// FW 3.7.45: the activation state survives every reset, and the
 // screen decisions around it. Pure logic (no Arduino), native-tested in
 // test/test_activation_state.
 //

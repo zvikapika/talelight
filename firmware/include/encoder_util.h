@@ -8,6 +8,10 @@
 // backHeldMs) is preserved unchanged from the old TaleLight-S3 code -- only
 // the encoder quadrature decode itself needed the pin/pattern migration.
 void setupEncoder();
+// 3.7.61: detach the A/B interrupts before the rail goes off (the encoder
+// modules sit on VCC_SW; rail_power.cpp then floats A/B: no pull-up feeding
+// them). No-op if setupEncoder() never ran this boot.
+void encoderPark();
 
 // Call once per loop iteration to debounce all module buttons.
 void updateEncoderButtons();

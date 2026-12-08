@@ -21,6 +21,9 @@
 // is the only cache.
 
 bool setupSD();
+// 3.7.61: unmount + SPI.end() before the rail goes off (rail_power.cpp, every
+// rail-off); sdReady() is false afterwards. No-op if setupSD() never ran.
+void sdPowerDown();
 // false also once the fail-fast guard switched the card off for this wake
 // (3.7.39, sd_guard.h): every SD path checks this and skips the card.
 bool sdReady();
@@ -79,7 +82,7 @@ uint32_t downloadLastBytes();     // body bytes of that download
 // arrived is still completed (renamed into place).
 typedef bool (*DownloadAbortFn)();
 bool downloadLastAborted();       // the last downloadTrack() returned false because of abortFn
-// 3.7.53 (t_f8420342): within ONE call a stall / dropped connection resumes
+// 3.7.53: within ONE call a stall / dropped connection resumes
 // with a Range request (DL_MAX_RESUMES), and a 400/401/403 on the signed
 // audio URL asks freshFn for a fresh one (signed GET /trackUrl,
 // DL_MAX_URL_REFRESH) and resumes with it. freshFn writes a NUL-terminated

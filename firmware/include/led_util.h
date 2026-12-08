@@ -55,6 +55,7 @@ enum LedMode {
   LED_MODE_PULSE,     // breathing pulse (provisioning blue)
   LED_MODE_RAINBOW,   // shifting rainbow (playback)
   LED_MODE_PULSE_GAP, // 3.7.37: new-tales purple -- slow breathe, then dark (LED_NEWMSG_*)
+  LED_MODE_BREATHE,   // 3.7.62: charging -- sine breathing between two scales of one colour (ledSetBreathe())
 };
 
 void setupLed();
@@ -128,6 +129,13 @@ void ledSetSolidImmediate(uint32_t color);
 // brightness) still follows the calls, so the next ledTick() after leaving
 // silent mode shows what they asked for.
 void ledSetSilent(bool on);
+// 3.7.62: charging indication. `color` breathes (sine, charge_state.h
+// breatheValue()) between loX1000 and hiX1000 thousandths of itself, BEFORE
+// the brightness % (applied per frame, so a brightness change keeps the
+// phase), starting at startX1000 and rising. Re-applying the same colour /
+// range / period keeps the phase (applyLeds() runs from ~30 places); a new
+// range starts a new phase at startX1000. Channels clamp at 255.
+void ledSetBreathe(uint32_t color, uint16_t loX1000, uint16_t hiX1000, uint16_t startX1000, uint32_t periodMs);
 bool ledSilent();
 // The sync-in-progress blink frame: pixel idx green (0, g, 0), the rest off,
 // pushed straight to the bus. Only for the blink task while silent.

@@ -1,5 +1,5 @@
 #pragma once
-// FW 3.7.49 (t_fb2187b2): what an interactive sync does when deviceState
+// FW 3.7.49: what an interactive sync does when deviceState
 // answers 401. Pure logic (no Arduino), native-tested in test/test_sync_auth.
 //
 // Bug (Zvika 2026-12-02): a light deleted in the admin console and erased

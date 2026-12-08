@@ -15,7 +15,7 @@ static volatile bool sHavePending = false;
 static uint8_t sBootClass = 0xFF;
 static bool    sSampling = false;          // the caller wants background sampling (either mode)
 
-// 3.7.57 (TalkieClockie 1.9.89 / t_5ee41c9f, ported): the release wake.
+// 3.7.57 (TalkieClockie 1.9.89, ported): the release wake.
 // sRtcDinLastArm: the GPIO34 arm of the sleep that just ended (DinArm). A wake
 //   from a DIN_ARM_RELEASE sleep that finds the line released is a release
 //   wake: main.cpp goes straight back to sleep (tinReleaseWakeCheck()).
@@ -160,8 +160,13 @@ TouchInputCfg tinTargetCfg() { return sHavePending ? sPending : sCfg; }
 bool tinDigital() { return sCfg.mode == TIN_DIGITAL; }
 uint8_t tinBootClass() { return sBootClass; }
 
+static bool sPadReserved = false;   // 3.7.62
+void tinSetPadReserved(bool reserved) { sPadReserved = reserved; }
+
 TouchBegin tinBegin(esp_sleep_wakeup_cause_t cause) {
-  const TouchBegin capResult = touchSenseBegin(cause);
+  // 3.7.62: with GPIO15 as the charge sense the pad is never touched in
+  // digital mode (the capacitive result is unused there anyway).
+  const TouchBegin capResult = (sPadReserved && sCfg.mode == TIN_DIGITAL) ? TOUCH_BEGIN_IDLE : touchSenseBegin(cause);
   if (sCfg.mode != TIN_DIGITAL) {
     sBootClass = 0xFF;
     logCfg("boot", sCfg, -1, 0);
@@ -286,7 +291,7 @@ DinArmResult tinArmSleepWakeDigital(bool pressedNow, uint8_t sleepPath, bool aft
   //     active -> ext0 at the INACTIVE level = wake on the RELEASE, which
   //     main.cpp turns straight back into a press-armed sleep. 3.7.35-3.7.56
   //     armed nothing here: deaf to the input until the knob / the timer
-  //     (TalkieClockie t_5ee41c9f). A line stuck active never fires it.
+  //     (TalkieClockie). A line stuck active never fires it.
   //   DIN_RELEASE_WAKE_MAX release wakes in a row -> nothing (knob / timer).
   // afterRailCut = false: the release-wake path (rail never on this boot): no
   // settle, no release wait.

@@ -1,6 +1,6 @@
 'use strict';
 // node --test test/private_audio.test.js   (from firebase/functions)
-// t_f8420342: the audio bucket is private. Audio links are V4 signed URLs:
+// the audio bucket is private. Audio links are V4 signed URLs:
 //  - deviceState / trackUrl: only for a request signed by THIS light's bound
 //    key, only for its own tales (object path <deviceId>/...);
 //  - audioUrl: members of the light (any role) and admins only;
@@ -132,7 +132,7 @@ function seed() {
     firmware: { PCBV3: { '3_7_53': { version: '3.7.53', url: `https://storage.googleapis.com/${AUDIO}/firmware/PCBV3/3_7_53.bin` } } },
     [DEV]: { members: { u1: { role: 'primary' }, u2: { role: 'secondary' } }, tracks: {
       t1: tale(DEV, 't1'),
-      // pre-t_f8420342 record: plain public URL
+      // earlier record: plain public URL
       t2: { ...tale(DEV, 't2'), fileUrl: `https://storage.googleapis.com/${AUDIO}/${DEV}/t2.mp3` },
       tdel: tale(DEV, 'tdel', { deleted: true, deletedAt: 1 }),
       thid: tale(DEV, 'thid', { hidden: true }),
@@ -272,6 +272,21 @@ test('audioUrl: members (any role) + admins get a 15 min signed URL; strangers /
   assert.strictEqual((await audioUrl('stranger-token', OTHER, 't1')).statusCode, 404, "DEV's tale id under OTHER");
 });
 
+test('renameTrack: RTDB only, no Storage write; the next download is named after the NEW label', async () => {
+  seed();
+  const r = await call(fns.talelightRenameTrack, userPost('owner-token', { deviceId: DEV, trackId: 't1', label: '  האיש הקטן 2  ' }));
+  assert.strictEqual(r.statusCode, 200, String(r.body));
+  assert.strictEqual(db.get(`tale-light/${DEV}/tracks/t1/label`), 'האיש הקטן 2');
+  assert.deepStrictEqual(gcs.calls.metadata, [], 'no setMetadata: the runtime SA only reads the audio bucket');
+  const d = await audioUrl('kin-token', DEV, 't1', true);
+  assert.strictEqual(d.statusCode, 200);
+  const cd = decodeURIComponent(d.body.url.match(/response-content-disposition=([^&]*)/)[1]);
+  assert.strictEqual(cd, require('../content_disposition').audioContentDisposition('האיש הקטן 2'));
+  assert.ok(cd.includes(`filename*=UTF-8''${encodeURIComponent('האיש הקטן 2.mp3')}`), cd);
+  assert.strictEqual((await call(fns.talelightRenameTrack, userPost('kin-token', { deviceId: DEV, trackId: 't1', label: 'x' }))).statusCode, 403,
+    'secondary cannot rename');
+});
+
 test('allTracks / adminTracks never carry a storage reference', async () => {
   seed();
   const a = await call(fns.talelightGetAllTracks, userGet('owner-token', { deviceId: DEV }));
@@ -305,7 +320,7 @@ test('deleteTrack erases the MP3; the record stays (deleted + audioErasedAt); no
   const kin = await call(fns.talelightDeleteTrack, userPost('kin-token', { deviceId: DEV, trackId: 't2' }));
   assert.strictEqual(kin.statusCode, 403);
   assert.ok(gcs.has(AUDIO, `${DEV}/t2.mp3`));
-  // a pre-t_f8420342 public-URL record is erased at its own path
+  // a earlier public-URL record is erased at its own path
   const old = await call(fns.talelightAdminSetTrackDeleted, userPost('admin-token', { deviceId: DEV, trackId: 't2', deleted: true }));
   assert.strictEqual(old.statusCode, 200);
   assert.ok(!gcs.has(AUDIO, `${DEV}/t2.mp3`));

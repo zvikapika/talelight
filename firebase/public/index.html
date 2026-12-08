@@ -532,7 +532,7 @@
     .share-b:hover { background: rgba(244,201,122,0.24); }
     .share-b:disabled { opacity: 0.4; cursor: default; }
     .share-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
-    /* t_f75ac6e8: "stop sharing" -- kills every invite link, members stay */
+    /* "stop sharing" -- kills every invite link, members stay */
     #share-revoke { margin-right: auto; padding: 8px 12px; font-size: 0.8rem; }
     #share-revoke:disabled { opacity: 0.5; cursor: default; }
     .share-members-wrap { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; margin-bottom: 14px; }
@@ -731,7 +731,7 @@
     }
     #upload-status.success { color: #5cb87a; }
     #upload-status.error { color: #e07070; }
-    /* t_a2299c48: "Activate this light" box (primary owner only) */
+    /* "Activate this light" box (primary owner only) */
     .activation-box {
       border: 1px solid rgba(244,201,122,0.45); border-radius: 10px;
       padding: 10px 12px; background: rgba(244,201,122,0.06);
@@ -757,7 +757,7 @@
     #activation-btn:hover:not(:disabled) { opacity: 0.9; }
     #activation-btn:disabled { opacity: 0.4; cursor: default; }
     #activation-status { margin-top: 8px; font-size: 0.85rem; min-height: 1.2em; }
-    /* FW 3.7.46 (t_075cab07): a not-yet-activated light's page is ONLY the
+    /* FW 3.7.46: a not-yet-activated light's page is ONLY the
        code prompt (from the QR straight to it); the rest of the device view
        appears once it is activated. */
     #device-screen.act-only #pane-device > :not(#activation-box),
@@ -770,8 +770,8 @@
     #device-screen.act-only .activation-help { font-size: 0.95rem; }
     #activation-status.success { color: #5cb87a; }
     #activation-status.error { color: #e07070; }
-    /* t_adcd3ab3: the "press the knob" clip (a real index finger, rendered in
-       the 0.12.0 front scene; t_236645de). Mobile first: the clip above the
+    /* the "press the knob" clip (a real index finger, rendered in
+       the 0.12.0 front scene). Mobile first: the clip above the
        text + field; beside them on wide screens. 720x480 = 2x of 360 css px,
        3:2; the clip's alpha fades to 0 at every edge, so no card/radius. */
     .act-prompt { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
@@ -873,15 +873,14 @@
           </span>
         </div>
 
-        <!-- t_a2299c48: Option A activation. Primary owner only. The light
+        <!-- Option A activation. Primary owner only. The light
              shows its activation QR; a knob press shows the code XXXX-XX for
              3 s (FW 3.7.50; "Use Code: XXXX-XX" text view in 3.7.43-3.7.49). -->
         <div id="activation-box" class="form-group activation-box" style="display:none">
           <label>Activate this light <span class="label-id" id="activation-state"></span></label>
-          <!-- t_adcd3ab3: "press the knob" clip beside the code field (7 s loop:
+          <!-- "press the knob" clip beside the code field (7 s loop:
                QR -> a right index finger presses the knob -> the code for 3 s ->
-               QR). Rendered in the 0.12.0 front scene (t_236645de,
-               dev/0.12.0/media/marketing/act-anim/README.md). Hand mesh: Blender
+               QR). Rendered in the 0.12.0 front scene (dev/0.12.0/media/marketing/act-anim/README.md). Hand mesh: Blender
                Studio "Human Base Meshes" v1.4.1 "Hand - Realistic", CC0 1.0.
                Sources: HEVC+alpha .mov for Safari (WebKit), VP9+alpha .webm for
                Chrome/Firefox, H.264 .mp4 (flattened on #2b364a) as the fallback.
@@ -1535,7 +1534,7 @@ function renderDevicePane() {
   loadActivation();
 }
 
-// ─── Light activation (Option A, t_a2299c48) ─────────────────────────────────
+// ─── Light activation (Option A) ─────────────────────────────────
 // The light makes its own key and shows a short code on its screen after a
 // sync; the primary owner types it here to bind that key to this device.
 //
@@ -1643,7 +1642,7 @@ function renderActivation(s) {
     document.getElementById('act-anim').style.display = 'none';
   } else {
     stateEl.textContent = bound ? '(new code)' : '';
-    // 3.7.50 (t_508d5500): the light shows its QR; a knob press shows the
+    // 3.7.50: the light shows its QR; a knob press shows the
     // code for 3 s (the clip beside this text shows it).
     const how = 'Press the knob on your TaleLight once. Its screen shows a 6-character code for 3 seconds. Type it here. This makes sure only someone who is with the light can connect it.';
     help.textContent = bound
@@ -1953,7 +1952,7 @@ function renderShareMembers() {
     box.appendChild(row);
   });
 }
-// t_f75ac6e8: "Revoke invite links" (primary only, like the whole share
+// "Revoke invite links" (primary only, like the whole share
 // panel). Kills every outstanding invite link, including the one shown above;
 // people who already joined keep access (remove them one by one above).
 // Opening Sharing again makes a fresh link.
@@ -2364,7 +2363,7 @@ async function toggleHide(track) {
 }
 
 async function downloadTrackAudio(track) {
-  // t_f8420342: a signed download URL from the server (members only), then a
+  // a signed download URL from the server (members only), then a
   // plain link download (see tale-download.js).
   const r = await taleDownloadTrack(getIdToken, deviceId, track.trackId, track.label);
   if (!r.ok) { alert('Could not download the audio: ' + r.reason + '.'); return; }
@@ -2400,7 +2399,7 @@ function playTrack(track) {
   stopPreview();                 // playing another one always stops the first
   if (clickedPlaying) return;    // this row's button said Stop — done
 
-  // t_f8420342: the audio comes from a short-lived signed URL (members only);
+  // the audio comes from a short-lived signed URL (members only);
   // taleAudioPlayer() fetches it and renews it if it expires while paused.
   const player = taleAudioPlayer(getIdToken, deviceId, track.trackId);
   previewAudio   = player;

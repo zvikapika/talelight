@@ -225,7 +225,7 @@ The script wrote `firmware/include/user_config.h`. If you skipped the script, co
 #define TL_TZ_INFO     "CET-1CEST,M3.5.0,M10.5.0/3"   // your time zone
 ```
 
-That is all the firmware needs: every API call goes to `https://TL_SITE_HOST/api/talelight/...`, the QR code points to
+That is all the firmware needs (FW 3.7.63): every API call goes to `https://TL_SITE_HOST/api/talelight/...`, the QR code points to
 `https://TL_SITE_HOST/d/<the light's id>`, and tale and firmware URLs come from your functions. The build stops with an
 error if `user_config.h` is missing or still says `your-project-id.web.app`.
 
@@ -240,9 +240,9 @@ pio run -e esp32dev -t upload       # flash over USB
 pio device monitor                  # serial log, 115200 baud (Ctrl-C to quit)
 ```
 
-- Building **never uploads anything to the internet**. (The original product's build published every new version to
-  its whole fleet; that hook is gone in this repo.)
-- `pio test -e native` runs the firmware's host unit tests (432 tests, no hardware).
+- This builds FW **3.7.63**. A plain build or USB flash **never uploads anything to the internet**: it ends with the line
+  `Not published (set TL_PUBLISH=1 to upload, TL_ACTIVATE=1 to also activate)`. Publishing is opt-in, step 12.
+- `pio test -e native` runs the firmware's host unit tests (476 tests, no hardware).
 - Test the hardware first with the separate test firmware: [`test-firmware/`](../test-firmware/README.md).
 
 ## 11. First start: Wi-Fi and activation
@@ -265,28 +265,57 @@ The same steps as the user guide ([user-guide.md §1](user-guide.md#1-getting-st
 Why the code: every light makes its own Ed25519 key and signs every request. Typing the code binds that key to the
 light's page, so only the real light can download your tales ([security.md](security.md)).
 
+### Set the light's Board revision
+
+Once the light is activated, open the admin console (`https://<project-id>.web.app/admin.html`) → the light → **Board
+revision**, pick the board it is built on and **Save**:
+
+- **v4.5** for a light on an **AudioApp 4.5** board (soundapp v4.5). This turns on the 13 dB amp compensation, the
+  charge sense (the charging light, [user-guide.md §4](user-guide.md#4-night-light-sleep-and-battery)) and the digital
+  touch input (the TTP223 module on GPIO34; GPIO15 is the USB sense on this board).
+- **up to v4.3** (the default) for older boards; **v4.4** for AudioApp 4.4.
+
+The board's silk says `AudioApp 4.x`. The light picks the setting up at its next sync (hold the top for 5 s); charge
+sense starts from the light's next wake. Board details: [hardware-migration-4.2-to-4.5.md](hardware-migration-4.2-to-4.5.md).
+
 ## 12. Publish firmware updates to your lights (OTA)
 
-Updating over USB always works. To update lights that are already on the shelf:
+Updating over USB always works. To update lights that are already on the shelf, publish a build in two steps:
+**upload** it to your firmware store, then **activate** it (every light installs the active version). Nothing is
+published unless you ask for it.
 
-1. Change the code, then **raise `FW_VERSION`** in `firmware/include/constants.h` (for example `3.7.58` → `3.7.59`).
-   The version is the key in the firmware store; publishing the same version twice overwrites it.
-2. Build: `cd firmware && pio run -e esp32dev`.
-3. Publish, from the repo root:
+1. Change the code, then **raise `FW_VERSION`** in `firmware/include/constants.h` (for example `3.7.63` → `3.7.64`).
+   The version is the key in the firmware store, and the store never overwrites a version: uploading the same version
+   with a different binary is refused.
+2. Build and publish in one go, from `firmware/` (the project id comes from `TL_SITE_HOST` when it is
+   `<project-id>.web.app` or `<project-id>.firebaseapp.com`; otherwise add `TL_PROJECT=<project-id>`):
 
    ```sh
-   node tools/publish_firmware.js --project <project-id>              # upload only (not active yet)
-   node tools/publish_firmware.js --project <project-id> --activate   # upload and make it THE version
+   TL_PUBLISH=1  pio run -e esp32dev      # build + upload to the store (not active yet)
+   TL_ACTIVATE=1 pio run -e esp32dev      # build + upload (if needed) + activate it for all your lights
+   TL_PUBLISH_DRYRUN=1 TL_PUBLISH=1 pio run -e esp32dev   # only print what it would run
    ```
 
-   It uploads `firmware/.pio/build/esp32dev/firmware.bin` to `gs://<project-id>-talelight-fw/firmware/PCBV3/<x_y_z>.bin`,
-   downloads it back anonymously and compares the SHA-256, writes the store entry and, with `--activate`, sets
-   `tale-light/config/activeFirmware/PCBV3`. It uses your `gcloud auth login` (no key files, no npm packages).
-4. A light checks for an update on every **interactive** sync: when you hold the top for 5 seconds, and after a power-on.
-   It installs the active version whenever it differs from its own (`Firmware update 3.7.58 -> 3.7.59` and an orange
-   sweep, then `Updated to 3.7.58`). The hourly and nightly background syncs never update.
-5. **Roll back:** activate an older uploaded version:
-   `node tools/publish_firmware.js --project <project-id> --version 3.7.58 --no-upload --activate`.
+   Or run the publisher yourself after a build, from the repo root:
+
+   ```sh
+   node tools/publish_firmware.js status   --project <project-id>              # active version + this version's record
+   node tools/publish_firmware.js upload   --project <project-id>              # upload only
+   node tools/publish_firmware.js activate --project <project-id> --version 3.7.64
+   ```
+
+   `upload` sends `firmware/.pio/build/esp32dev/firmware.bin` (or `--bin <file>`) to
+   `gs://<project-id>-talelight-fw/firmware/PCBV3/<x_y_z>.bin`, downloads it back anonymously and compares the
+   SHA-256, then writes the store entry. `activate` sets `tale-light/config/activeFirmware/PCBV3`; it refuses a version
+   that is not in the store or whose public file does not match the stored SHA-256. `--dry-run` runs every check and
+   writes nothing. It uses your `gcloud auth login` (no key files, no npm packages). The older form still works:
+   `--project <project-id>` (upload), `--activate` (upload + activate), `--activate --no-upload --version x.y.z`.
+3. A light checks for an update on every **interactive** sync: when you hold the top for 5 seconds, and after a power-on.
+   It installs the active version whenever it differs from its own (`Firmware update 3.7.63 -> 3.7.64` and an orange
+   sweep, then `Updated to 3.7.64`). The hourly and nightly background syncs never update.
+4. **Roll back:** activating a version OLDER than the active one is refused unless you say so:
+   `node tools/publish_firmware.js activate --project <project-id> --version 3.7.63 --allow-rollback`
+   (or `TL_ACTIVATE=1 TL_ALLOW_ROLLBACK=1 pio run -e esp32dev` on a checkout of that version).
 
 The admin console's **Firmware** tab shows the same store: upload a `.bin`, activate a version, delete old ones.
 
@@ -308,7 +337,10 @@ The admin console's **Firmware** tab shows the same store: upload a `.bin`, acti
 | Light: `No internet` | Wrong Wi-Fi, or 5 GHz only: hold the top for 5 s to reopen the setup network. Check that `TL_SITE_HOST` is your site. |
 | Tales never download, the app is fine | The light's requests reach your functions but the audio URL fails: step 6e (`serviceAccountTokenCreator` and `objectAdmin` on the audio bucket). The functions log says `signBlob` / `Permission denied`: console → Functions → Logs. |
 | OTA: `public read-back failed` | Step 6d: `allUsers` needs `roles/storage.legacyObjectReader` on the firmware bucket. |
-| OTA: the light says `up to date` | You didn't `--activate`, or `FW_VERSION` didn't change, or the sync wasn't interactive (hold 5 s). |
+| OTA: the light says `up to date` | You didn't activate (`TL_ACTIVATE=1` / `activate`), or `FW_VERSION` didn't change, or the sync wasn't interactive (hold 5 s). |
+| Publish: `REFUSED: ... already in the store with a DIFFERENT binary` | Raise `FW_VERSION` and build again: a version is never overwritten. |
+| Publish: `REFUSED: ... OLDER than the active` | A rollback: add `--allow-rollback` (`TL_ALLOW_ROLLBACK=1`). |
+| Build: `NOT published: cannot derive the Firebase project` | `TL_SITE_HOST` is a custom domain: add `TL_PROJECT=<project-id>`. |
 | Logs | `firebase functions:log --project <project-id>`, or console → Functions → a function → Logs. Serial log: `pio device monitor`. |
 
 ## Remove everything
@@ -345,3 +377,8 @@ On 2026-12-04, in two brand-new, empty projects (Blaze, Firebase added) on a per
   is switched on in the console with a real account, step 3), and a physical light on these backends. The firmware is
   the product firmware 3.7.57 except for the backend address, the time zone setting and the removed debug log.
 - Both test projects were deleted afterwards.
+
+On 2026-12-09, for the FW 3.7.63 update of this repo (no cloud project, no light): `pio test -e native` 476/476,
+`pio run -e esp32dev` OK, the functions tests (`npm test`) 119/119, the publish decision tests (11 Python, 6 Node), a
+plain build printing `Not published ...`, and `TL_PUBLISH_DRYRUN=1` with `TL_PUBLISH=1` / `TL_ACTIVATE=1` printing the
+planned commands. The new upload / activate path was not run against a real project.

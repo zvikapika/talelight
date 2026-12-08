@@ -1,8 +1,8 @@
 // FW 3.7.43: the activation screen's text view and its click/tap toggle.
-// FW 3.7.50 (t_508d5500): the QR is the default view; only a knob press shows
+// FW 3.7.50: the QR is the default view; only a knob press shows
 // the code view, for ACT_CODE_VIEW_MS (3 s), a re-press restarts it, and a
 // touch tap does nothing to the views.
-// FW 3.7.51 (t_e887948d): a press ON the code view goes straight back to the
+// FW 3.7.51: a press ON the code view goes straight back to the
 // QR (toggle) instead of restarting the 3 s.
 // pio test -e native -f test_activation_screen
 // The pixels are checked by the render harness (scripts/oled_render/render.sh,

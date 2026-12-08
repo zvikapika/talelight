@@ -503,7 +503,7 @@ static void test_config_old_server_and_old_file_keep_capacitive() {
   TEST_ASSERT_TRUE(dsConfigInputCfg(nolvl, TouchInputCfg()).activeHigh);   // nothing stored: default HIGH
 }
 
-// ── 3.7.57 regression (TalkieClockie t_5ee41c9f, ported): a press at sleep
+// ── 3.7.57 regression (TalkieClockie, ported): a press at sleep
 // entry must not leave the light deaf to the input ─────────────────────────
 //
 // Replays one deep sleep the way the ESP32 runs it: the sleep-entry plan

@@ -1,6 +1,6 @@
 'use strict';
 // node --test test/deleted_device.test.js   (from firebase/functions)
-// FW 3.7.42 (t_79d49777): an admin-deleted light gets 410 {error:'device_deleted'}
+// FW 3.7.42: an admin-deleted light gets 410 {error:'device_deleted'}
 // -- only for requests signed by one of ITS keys -- and comes back as a new
 // device with a new key. Runs the real index.js handlers against an in-memory
 // RTDB; firebase-functions / firebase-admin / ffmpeg are stubbed.
@@ -55,7 +55,7 @@ const gcs = require('./storage_stub').makeStorage();
 const adminStub = {
   initializeApp() {},
   database: Object.assign(() => db, { ServerValue: { increment: (n) => ({ __inc: n }) } }),
-  storage: gcs.storage,   // t_f8420342: in-memory buckets (storage_stub.js)
+  storage: gcs.storage,   // in-memory buckets (storage_stub.js)
   auth: () => ({ verifyIdToken: async (t) => { if (!tokens[t]) throw new Error('bad token'); return tokens[t]; } }),
 };
 const stubs = {
@@ -263,7 +263,7 @@ test('internal errors stay 5xx / served, never 410', async () => {
   const r2 = await deviceState(kpOther, OTHER);
   assert.strictEqual(r2.statusCode, 500);
   // everything down: the gate fails open with nothing verified -> 503
-  // (t_f8420342: tales only for a verified signature; the light keeps its cache)
+  // (tales only for a verified signature; the light keeps its cache)
   db.failPaths.add('tale-light');
   const r3 = await deviceState(kpOld, DEV);
   assert.strictEqual(r3.statusCode, 503);
@@ -322,7 +322,7 @@ test('tombstone helpers', () => {
   assert.strictEqual(da.isDeletedKey(null, { verdict: 'signed', kid: 'a' }), false);
 });
 
-// ── FW 3.7.49 (t_fb2187b2): delete -> wipe/erase -> provision -> first sync ──
+// ── FW 3.7.49: delete -> wipe/erase -> provision -> first sync ──
 // Live 2026-12-02 11:45:41Z (unit C...): the erased light's first deviceState
 // carried X-TL-Ts = seconds since boot (SNTP not done yet) -> 'invalid'
 // bad-ts -> a bare 401 without a code -> "Not authorised / code 401".

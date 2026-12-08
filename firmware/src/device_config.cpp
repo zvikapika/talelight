@@ -133,3 +133,17 @@ uint16_t dsConfigPressDropX10(const DsConfig &cfg) {
   if (cfg.hasTouchSensitivity) return touchDropFromLegacyLevel(cfg.touchSensitivity);
   return kTouchDropDefaultX10;
 }
+
+bool dsConfigApplyBoardRev(DsConfig &cfg) {
+  if (!cfg.hasBoardRev) return false;
+  const BoardRev r = (BoardRev)cfg.boardRev;
+  cfg.hasAmpGain = true;
+  cfg.ampGain13 = boardRevAmp13(r);
+  cfg.hasChargeSense = true;
+  cfg.chargeSense = boardRevChargeSense(r);
+  if (boardRevForcesDigitalTouch(r)) {
+    cfg.hasTouchInput = true;
+    cfg.touchInputDigital = true;
+  }
+  return true;
+}

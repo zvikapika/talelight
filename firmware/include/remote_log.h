@@ -57,6 +57,19 @@ enum RlType : uint8_t {
   RL_DELETED,    // 3.7.42: the server said "device deleted" (sub = DelLogWhat); deleted_reset.h
   RL_ACT,        // 3.7.48: one activation session (sub = ActLogEnd, sub2 = ActLogPath)
   RL_PLAY,       // 3.7.48: a tale that would not start (sub 1 = the audio re-init retry played it)
+  RL_RLOG,       // 3.7.60: a log upload (logMany POST) that failed: HTTP/TLS error + heap (uploaded by a later one)
+  RL_CHG,        // 3.7.62: charge sense (GPIO15 USB / VBAT): boot, USB change, state change, awake-on-USB (sub = ChgLogWhat)
+  RL_BREV,       // 3.7.63: board revision + derived settings (sub 0 = boot / new session, 1 = changed by a sync; sub2 = BoardRev)
+};
+
+// 3.7.62: ev=chg "what" codes (RL_CHG sub).
+enum ChgLogWhat : uint8_t {
+  CHGL_BOOT = 0,       // charge sense active at boot (sub2 = 1 if the wake was the USB plug-in)
+  CHGL_USB,            // USB plugged in / unplugged (debounced)
+  CHGL_STATE,          // charging <-> charged
+  CHGL_AWAKE,          // idle on USB: stays awake instead of deep sleep (sub2: 0 idle, 1 sleep timeout, 2 after a sync)
+  CHGL_OFF,            // charge sense configured but not active (sub2: 0 capacitive input, 1 no divider, 2 turned off)
+  CHGL_FALSE_WAKE,     // a USB wake that found no USB -> back to sleep
 };
 
 // 3.7.48: ev=act codes. How the session ended (sub) / began (sub2).

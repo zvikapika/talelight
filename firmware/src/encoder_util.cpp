@@ -75,7 +75,17 @@ static bool _consumePress(Button& btn) {
   return true;
 }
 
+static bool _encAttached = false;   // 3.7.61: encoderPark()
+
+void encoderPark() {
+  if (!_encAttached) return;
+  detachInterrupt(digitalPinToInterrupt(ENCODER_A_PIN));
+  detachInterrupt(digitalPinToInterrupt(ENCODER_B_PIN));
+  _encAttached = false;
+}
+
 void setupEncoder() {
+  _encAttached = true;
   pinMode(ENCODER_A_PIN, INPUT_PULLUP);
   pinMode(ENCODER_B_PIN, INPUT_PULLUP);
   _encState = (digitalRead(ENCODER_A_PIN) << 1) | digitalRead(ENCODER_B_PIN);

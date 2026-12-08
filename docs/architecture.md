@@ -48,7 +48,7 @@ flowchart LR
 | Item | Fact | Source |
 |---|---|---|
 | Module | Wemos/Lolin D32, classic ESP32 (`board = esp32dev`), no PSRAM | `firmware/platformio.ini` |
-| PCB | soundapp v4.2 ("AudioApp 4.2"), hardware id `PCBV3` (the firmware store key; the board family name) | `pcb/soundapp-v4.2/`, `firmware/include/constants.h` `HW_ID` |
+| PCB | soundapp v4.2 ("AudioApp 4.2") up to v4.5 ("AudioApp 4.5"), hardware id `PCBV3` (the firmware store key; the board family name; the revision is the per-light Board revision setting below) | `pcb/soundapp-v4.2/`, [hardware-migration-4.2-to-4.5.md](hardware-migration-4.2-to-4.5.md), `firmware/include/constants.h` `HW_ID` |
 | Audio | I2S (BCLK 17, LRC 4, DOUT 16) → PCM5102 DAC module → plug-in PAM8403 amp module → speaker. MP3 decoded on the ESP32 (Helix) | `constants.h` |
 | Screen, knob | SH1106 128×64 I2C (SDA 21, SCL 14, 0x3C); encoder A/B on GPIO18/19, push on GPIO39 | `constants.h` |
 | Touch | TTP223 module, OUT → GPIO34 (J10 pin 3), active HIGH, 30 ms debounce; the default touch input since FW 3.7.39. A capacitive pad on GPIO15 is the alternative (admin setting) | `firmware/include/digital_input.h`, `firebase/functions/touch_input.js` |
@@ -56,6 +56,26 @@ flowchart LR
 | SD card | SPI: MOSI 22, MISO 36, CLK 25, CS 23. Tales in `/messages/<trackId>.mp3`, catalog in `/messages/cat/` | `constants.h`, `firmware/include/catalog_store.h` |
 | Power | one 18650 cell; GPIO27 (POWER_CTRL) switches the peripheral rail with a soft start; battery voltage on GPIO35 | `constants.h`, `firmware/include/rail_seq.h` |
 | Flash layout | nvs, otadata, app0 + app1 (1.94 MB each, OTA), coredump | `firmware/partitions.csv` |
+
+**Board revision (FW 3.7.63).** One per-light admin setting, `config.boardRev` = `le43` (default, "up to v4.3") /
+`v44` / `v45`, carries every per-board difference. The firmware derives the amp compensation from it (13 dB amp gain +
+7.3 dB digital on v4.4 and v4.5), and on v4.5 it turns on charge sense and forces the digital touch input (GPIO15 is the
+USB sense there, so it can't be the capacitive pad). The light keeps it in NVS, so it applies from boot. Code:
+`firmware/include/board_rev.h`, `firebase/functions/board_rev.js`; tests `test_board_rev`, `board_rev.test.js`.
+
+**Charge state (FW 3.7.62, v4.5 only).** GPIO15 reads the D32's USB 5 V through a divider; the battery voltage is on
+GPIO35 as on every board. A pure state machine (`firmware/include/charge_state.h`, `test_charge_state`) turns them into
+on battery / charging / charged (charged = at least 4.15 V for 3 minutes without rising). The LEDs show it (playback and
+the new-tales pulse come first), the light stays awake on USB instead of deep-sleeping, a plug-in wakes it, and signed
+`deviceState` requests report `charge` + `vbat`, which the admin console shows (`firebase/functions/charge_sense.js`).
+A boot self-test of the divider keeps it off on a board without one.
+
+**Bus parking (FW 3.7.61).** Before every rail-off the firmware stops the I2C / SPI / I2S drivers and leaves every pin
+that goes to a device on the switched rails undriven with no pull (the LED data line LOW), isolated in deep sleep; the
+holds are released at the top of `setup()`. Without it the ESP32 pins powered the OLED, SD card and modules through
+their input diodes while the rail was off (battery drain, odd starts). The I2C pull-ups on the always-on 3.3 V of
+boards up to v4.4 still back-power the OLED; v4.5 moves them to the switched rail. Code: `firmware/include/bus_park.h`,
+`test_bus_park`.
 
 ## Talking to the backend
 
@@ -94,14 +114,15 @@ sequenceDiagram
   You->>You: raise FW_VERSION, pio run
   You->>G: tools/publish_firmware.js uploads firmware/PCBV3/x_y_z.bin
   You->>R: tale-light/firmware/PCBV3/x_y_z = {version, url, sizeBytes, sha256}
-  You->>R: --activate: tale-light/config/activeFirmware/PCBV3 = x_y_z
+  You->>R: activate (separate step): tale-light/config/activeFirmware/PCBV3 = x_y_z
   L->>R: checkUpdate (via the function) on an interactive sync
   R-->>L: active != running? {updateAvailable, version, url}
   L->>G: download (Range resume, MD5 check), write the other app slot, reboot
 ```
 
-The server decides; "active ≠ running" means update, so activating an older version rolls back. Nothing is published
-when you build: publishing is the separate, explicit step above.
+The server decides; "active ≠ running" means update, so activating an older version rolls back (the publisher asks
+for `--allow-rollback` for that). Nothing is published when you build unless you set `TL_PUBLISH=1` / `TL_ACTIVATE=1`
+(`firmware/publish_hook.py`); upload and activate are separate steps of `tools/publish_firmware.js`.
 
 ## Data model (Realtime Database)
 

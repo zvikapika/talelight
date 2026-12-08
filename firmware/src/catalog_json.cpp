@@ -1,5 +1,6 @@
 // catalog_json.cpp -- see catalog_json.h.
 #include "catalog_json.h"
+#include "board_rev.h"   // 3.7.63
 #include <string.h>
 #include <stdint.h>
 #include <ArduinoJson.h>
@@ -109,10 +110,12 @@ StaticJsonDocument<2048> gElem;
 // string values, ~75 B) -> 448 / 768.
 // 3.7.40: 10th key (screenRotation, a number) -> 512 / 896.
 // 3.7.55: 11th key (ampGainDb, a number) -> 576 / 1024.
+// 3.7.62: 12th key (chargeSense) -> 640 / 1152. 3.7.63: 13th key (boardRev +
+// a short string value) -> 704 / 1280.
 #if UINTPTR_MAX > 0xFFFFFFFFu
-StaticJsonDocument<1024> gCfg;
+StaticJsonDocument<1280> gCfg;
 #else
-StaticJsonDocument<576>  gCfg;
+StaticJsonDocument<704>  gCfg;
 #endif
 
 DsResult walkTopLevel(PeekSource &ps, const char *arrayKey, JsonDocument &elemFilter, ElemFn efn,
@@ -227,17 +230,23 @@ void dsCfg(JsonObjectConst o, void *vctx) {
     const long db = ag.as<long>();
     if (db == 20 || db == 13) { cfg->hasAmpGain = true; cfg->ampGain13 = db == 13; }
   }
+  // 3.7.62: charge sense (soundapp v4.5+ GPIO15 USB divider): a boolean only.
+  JsonVariantConst cs = o["chargeSense"];
+  if (cs.is<bool>()) { cfg->hasChargeSense = true; cfg->chargeSense = cs.as<bool>(); }
+  // 3.7.63: the board revision ("le43" | "v44" | "v45"); junk is ignored.
+  BoardRev br;
+  if (boardRevParse(o["boardRev"].as<const char *>(), &br)) { cfg->hasBoardRev = true; cfg->boardRev = (uint8_t)br; }
 }
 
 // Sized for 64-bit hosts too (a slot is 16 B on the ESP32, 32 B on the host);
 // an overflowing filter silently drops keys.
 #if UINTPTR_MAX > 0xFFFFFFFFu
 StaticJsonDocument<384> gTrkFilter;
-StaticJsonDocument<576> gCfgFilter;   // 3.7.40: 448 -> 512 (10 keys); 3.7.55: 576 (11 keys)
+StaticJsonDocument<704> gCfgFilter;   // 3.7.40: 448 -> 512 (10 keys); 3.7.55: 576 (11 keys); 3.7.62: 640 (12); 3.7.63: 704 (13)
 StaticJsonDocument<512> gImpFilter;
 #else
 StaticJsonDocument<192> gTrkFilter;
-StaticJsonDocument<352> gCfgFilter;   // 3.7.25: 6 keys; 3.7.34: 9 keys; 3.7.40: 10 keys (256 -> 320); 3.7.55: 11 keys (352)
+StaticJsonDocument<416> gCfgFilter;   // 3.7.25: 6 keys; 3.7.34: 9 keys; 3.7.40: 10 keys (256 -> 320); 3.7.55: 11 keys (352); 3.7.62: 12 keys (384); 3.7.63: 13 (416)
 StaticJsonDocument<256> gImpFilter;
 #endif
 bool gFiltersReady = false;
@@ -256,6 +265,8 @@ void initFilters() {
   gCfgFilter["digitalDebounceMs"] = true;
   gCfgFilter["screenRotation"] = true;      // 3.7.40
   gCfgFilter["ampGainDb"] = true;           // 3.7.55
+  gCfgFilter["chargeSense"] = true;         // 3.7.62
+  gCfgFilter["boardRev"] = true;            // 3.7.63
   const char *imp[] = {"id", "label", "sentAt", "ord", "dur", "played", "rep",
                        "pin", "fav", "prep", "pos", "failed"};
   for (const char *k : imp) gImpFilter[k] = true;

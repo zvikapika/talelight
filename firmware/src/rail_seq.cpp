@@ -72,6 +72,10 @@ RailOffResult railSeqOff(const RailHw &hw, const RailTiming &t, bool &railOn, bo
     hw.delayMs(hw.ctx, t.quietMs);
   }
   r.quietMs = hw.nowMs(hw.ctx) - t0;
+  // 3.7.61: no pin may drive or pull up a device on VCC_SW / VBAT_SW once
+  // the rail is off (bus_park.h). After the I2S uninstall (its pins are in
+  // the plan), before POWER_CTRL goes LOW -- on every path, rail on or not.
+  hw.parkPins(hw.ctx);
   if (release && railOn) hw.stage(hw.ctx, RAIL_STAGE_OFF);
   hw.pinLow(hw.ctx);
   // v4.3: D1 + R22 discharge the mute network in ~0.35 ms with the pin

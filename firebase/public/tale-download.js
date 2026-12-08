@@ -1,6 +1,6 @@
 // Tale audio shared by the web app (index.html) and the admin console.
 //
-// t_f8420342: the audio bucket is PRIVATE. Every play / download first asks
+// the audio bucket is PRIVATE. Every play / download first asks
 // the server for a short-lived signed URL (GET /api/talelight/audioUrl,
 // members of the light and admins only); a plain storage URL never reaches
 // the browser. taleAudioUrl() returns { url, expiresAt }.

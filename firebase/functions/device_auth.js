@@ -1,5 +1,5 @@
 'use strict';
-// TaleLight device authentication, Option A (t_a2299c48, FW 3.7.21).
+// TaleLight device authentication, Option A (FW 3.7.21).
 // Design: docs/privacy/device-auth-option-a.md.
 //
 // Each light makes its own Ed25519 key and signs every API request. The
@@ -15,7 +15,7 @@
 const crypto = require('crypto');
 
 const AUTH_ROOT = 'tale-light-auth';
-// FW 3.7.42 (t_79d49777): adminDeleteDevice leaves a small tombstone here:
+// FW 3.7.42: adminDeleteDevice leaves a small tombstone here:
 // tale-light-deleted/<deviceId> = { deletedAt, by, name, deletions, kids: {<kid>: 'bound'|'pending'|'revoked'} }.
 // A request SIGNED by one of those keys is the deleted light itself: its
 // device endpoints answer 410 {error:'device_deleted'} (X-TL-Auth: deleted)
@@ -24,7 +24,7 @@ const DELETED_ROOT = 'tale-light-deleted';
 const CONFIG_PATH = 'tale-light/config/deviceAuth';
 
 const TS_WINDOW_S = 300;                    // replay window, +-5 min
-// FW 3.7.46 (t_075cab07): a code lives 24 HOURS (was 30 min). While it is
+// FW 3.7.46: a code lives 24 HOURS (was 30 min). While it is
 // live, every signed request from that unbound key gets the SAME code (+ its
 // remaining life in X-TL-Code-Left), so the code saved on the light stays
 // the one the server accepts for a day: a click shows it at once.
@@ -162,7 +162,7 @@ function verifyRequest(req, { deviceId, endpointName, nowS }) {
   return ok ? { verdict: 'signed', kid, pub, pubRaw } : { verdict: 'invalid', reason: 'bad-sig' };
 }
 
-// FW 3.7.49 (t_fb2187b2): may a clock-only invalid request still get the
+// FW 3.7.49: may a clock-only invalid request still get the
 // activation code of its key? Only for a key that is neither the bound key
 // (that one just re-signs with the right clock: no data is ever served on a
 // stale signature) nor a tombstoned key of a deleted light (those only ever
@@ -325,7 +325,7 @@ async function deviceAuthGate(admin, req, res, { deviceId, endpoint, enforceable
       }
       const v = verifyRequest(req, { deviceId, endpointName: endpoint, nowS });
       verdict = classify(v, rec);
-      // FW 3.7.49 (t_fb2187b2): the first request of a wiped / new light
+      // FW 3.7.49: the first request of a wiped / new light
       // after a power-on can carry an unset clock (bad-ts) or a wrong one
       // (ts-skew). 3.7.48 and older answered that with a bare 401 'invalid'
       // (no code) and the light showed "Not authorised / code 401". An
@@ -361,7 +361,7 @@ async function deviceAuthGate(admin, req, res, { deviceId, endpoint, enforceable
     console.error('deviceAuthGate failed (serving anyway):', err);
     decision = { allow: true };
     if (verdict === 'deleted') verdict = 'unsigned';   // never 'deleted' after an error
-    // t_f8420342: tells deviceState to answer 503 (the light keeps its tales)
+    // tells deviceState to answer 503 (the light keeps its tales)
     // instead of the 401 an unverified request gets.
     res.tlGateError = true;
   }
@@ -442,7 +442,7 @@ async function activate(admin, { deviceId, code, uid, name }) {
   updates[`${base}/attempts`] = null;
   const evKey = db.ref(`${base}/events`).push().key;
   updates[`${base}/events/${evKey}`] = { at: now, type: 'activated', by: uid, byName: name || null, kid: match.kid, state: newState };
-  // FW 3.7.49 (t_fb2187b2): a deleted light that came back with a NEW key
+  // FW 3.7.49: a deleted light that came back with a NEW key
   // is a new device; once that key is activated the tombstone is RETIRED
   // (marked, not removed): its listed kids keep getting 410 forever, a new
   // delete merges into it (tombstoneUpdates), and the admin can see that the

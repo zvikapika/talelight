@@ -1,4 +1,4 @@
-// FW 3.7.49 (t_fb2187b2): a deleted -> erased -> re-provisioned light's FIRST
+// FW 3.7.49: a deleted -> erased -> re-provisioned light's FIRST
 // sync must end on the activation screen, never on "Not authorised / code 401".
 //   pio test -e native -f test_sync_auth -v
 //

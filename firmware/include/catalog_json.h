@@ -70,6 +70,11 @@ struct DsConfig {
   bool hasScreenRotation, screenRot180;
   // 3.7.55: "ampGainDb": 20 | 13 (amp_gain.h); anything else = absent.
   bool hasAmpGain, ampGain13;
+  // 3.7.62: "chargeSense": true | false (charge_state.h); anything else = absent.
+  bool hasChargeSense, chargeSense;
+  // 3.7.63: "boardRev": "le43" | "v44" | "v45" (board_rev.h; uint8_t BoardRev);
+  // anything else = absent. When present it wins over ampGainDb / chargeSense.
+  bool hasBoardRev; uint8_t boardRev;
 };
 
 struct DsStats {

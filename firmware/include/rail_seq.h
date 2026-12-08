@@ -4,7 +4,7 @@
 // rail_power.cpp binds RailHw to the real pin, LEDC, brownout guard, LED
 // strip and audio_util; the tests bind it to a recorder with a fake clock.
 //
-// Why (PCB soundapp v4.3, exmachina-pcb soundapp/v4.3/CHANGES.md): an RC
+// Why (PCB soundapp v4.3, the soundapp v4.3 PCB change notes): an RC
 // network on POWER_CTRL (GPIO27) holds the on-board PAM8403's SHDN and the
 // DAC's XSMT low (muted) until ~63 ms / ~135 ms after GPIO27 is steadily high,
 // and a diode pulls it low within ~0.35 ms of GPIO27 going LOW. So:
@@ -44,6 +44,9 @@ struct RailHw {
   bool (*playing)(void *ctx);
   void (*fadeStop)(void *ctx, uint32_t fadeMs); // fade to zero + stop the decoder task
   void (*i2sStop)(void *ctx);                   // uninstall the driver: BCK/LRCK stop
+  // 3.7.61: stop I2C / SD / encoder drivers and leave every pin that goes to a
+  // switched-rail device undriven, no pull (LED data LOW) -- bus_park.h.
+  void (*parkPins)(void *ctx);
 };
 
 struct RailTiming {
@@ -84,5 +87,7 @@ RailOnResult railSeqOn(const RailHw &hw, const RailTiming &t, bool &railOn, void
 // railOff() (release = true: deep sleep) and the esp_restart() shutdown
 // handler (release = false: the pin stays driven LOW into the reset; no
 // breadcrumb, so the next boot's ev=crash keeps the stage the restart came
-// from). Audio first, then LOW, held lowHoldMs if the rail was on.
+// from). Audio first, then (3.7.61) the switched-rail pins are parked
+// (parkPins, on every call: rail on or not), then LOW, held lowHoldMs if the
+// rail was on.
 RailOffResult railSeqOff(const RailHw &hw, const RailTiming &t, bool &railOn, bool release);

@@ -20,17 +20,19 @@ const fsp = require('fs/promises');
 const ffmpegStatic = require('ffmpeg-static');
 const ffprobeStatic = require('ffprobe-static');
 const crypto = require('crypto');
-// Option A device keys + activation codes (t_a2299c48): see device_auth.js.
+// Option A device keys + activation codes: see device_auth.js.
 const deviceAuth = require('./device_auth');
 const { audioContentDisposition } = require('./content_disposition');
 const { validateTouchPressDropPct, storedTouchPressDropPct, legacyLevelToDropPct, dropPctToLegacyLevel } = require('./touch_sensitivity');
 const { validateTouchInputBody, touchInputFieldsPresent, storedTouchInput, touchInputIsStored } = require('./touch_input');   // FW 3.7.34 / 3.7.39
 const { validateScreenRotationBody, screenRotationFieldPresent, storedScreenRotation, reportedScreenRotation } = require('./screen_rotation');   // FW 3.7.40
 const { storedAmpGainDb, ampGainIsStored, ampGainUpdatesFor } = require('./amp_gain');   // FW 3.7.55
+const { storedChargeSense, chargeSenseIsStored, chargeSenseUpdatesFor, chargeSenseConflict, reportedCharge } = require('./charge_sense');   // FW 3.7.62
+const { storedBoardRev, boardRevIsStored, boardRevDerived, boardRevUpdatesFor, touchInputConflict } = require('./board_rev');   // FW 3.7.63
 const { deviceStateConfig } = require('./device_state_config');
-const { hasTrackContent, validTrackId, guardedTrackUpdate, guardStatus } = require('./track_guard');   // t_7f80094b
-const { HW_ID, resolveHwId } = require('./hw_id');   // PCBV3 only (t_52b400f7)
-// t_f8420342: private audio (signed URLs only) + firmware in its own public bucket.
+const { hasTrackContent, validTrackId, guardedTrackUpdate, guardStatus } = require('./track_guard');
+const { HW_ID, resolveHwId } = require('./hw_id');   // PCBV3 only
+// private audio (signed URLs only) + firmware in its own public bucket.
 const audioAccess = require('./audio_access');
 const { FW_BUCKET, DEVICE_URL_TTL_MS, WEB_URL_TTL_MS, AUDIO_CACHE_CONTROL,
   internalFileUrl, trackObjectPath, clientTrack, deviceTrack, signedAudioUrl,
@@ -46,7 +48,7 @@ const deviceFw = (req) => {
 const DEVICE_ID_REGEX = /^[A-Za-z0-9\-_.~]{24,32}$/;
 const STORAGE_BUCKET = TL.AUDIO_BUCKET;
 
-// t_f8420342: the audio bucket (<project-id>-talelight-audio) is PRIVATE. No
+// the audio bucket (<project-id>-talelight-audio) is PRIVATE. No
 // client ever gets a plain storage URL for a tale: the light gets V4 signed
 // URLs from deviceState / trackUrl (signed request by its bound key only),
 // members and admins get them from audioUrl. Stored track.fileUrl is the
@@ -58,7 +60,7 @@ const STORAGE_BUCKET = TL.AUDIO_BUCKET;
 // Emergency rollback switch (docs/ops-runbook.md): with
 // tale-light/config/audioAccess/legacyPublicUrls = true, deviceState serves
 // the old PLAIN public URLs again to any request the device-auth gate lets
-// through (pre-t_f8420342 behaviour). Only useful together with re-granting
+// through (earlier behaviour). Only useful together with re-granting
 // allUsers roles/storage.legacyObjectReader on the audio bucket.
 async function legacyPublicUrlsOn() {
   try {
@@ -69,7 +71,7 @@ function legacyPublicAudioUrl(objectPath) {
   return `https://storage.googleapis.com/${STORAGE_BUCKET}/${objectPath.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-// Hard delete of a tale's MP3 (t_f8420342). Missing object = already gone.
+// Hard delete of a tale's MP3. Missing object = already gone.
 // Returns true when the object no longer exists.
 async function eraseTrackAudio(deviceId, trackId, val) {
   const objectPath = trackObjectPath(deviceId, trackId, val);
@@ -336,7 +338,7 @@ async function requirePrimaryOrAdmin(req, res, deviceId) {
   return null;
 }
 
-// t_f75ac6e8 (P0c): verifyAuth + "member of this light (any role) or admin".
+// (P0c): verifyAuth + "member of this light (any role) or admin".
 // Signed-in alone is not enough: deviceIds are public (QR, setup AP name).
 // Sends the error response itself on failure; returns { decoded, role, isAdmin }.
 async function requireMemberOrAdmin(req, res, deviceId) {
@@ -658,6 +660,31 @@ const talelightSetDeviceConfig = onRequest({ timeoutSeconds: 60, invoker: 'publi
     if (ag.ignored) console.log(`setDeviceConfig ${deviceId}: ampGainDb from a non-admin ignored (admin console only)`);
     if (!ag.ok) return res.status(400).send(ag.error);
     for (const [k, v] of Object.entries(ag.updates)) updates[`tale-light/${deviceId}/config/${k}`] = v;
+    // FW 3.7.62: charge sense true | false (admin only, soundapp v4.5+ boards).
+    // null = default (removed). Never on together with touchInput capacitive.
+    const cs = chargeSenseUpdatesFor(req.body, isAdmin);
+    if (cs.ignored) console.log(`setDeviceConfig ${deviceId}: chargeSense from a non-admin ignored (admin console only)`);
+    if (!cs.ok) return res.status(400).send(cs.error);
+    const touchUpdate = hasTouchInput ? (req.body || {}).touchInput : undefined;
+    if ('chargeSense' in cs.updates || touchUpdate === 'capacitive') {
+      const cur = (await admin.database().ref(`tale-light/${deviceId}/config`).once('value')).val() || {};
+      const conflict = chargeSenseConflict(cur, touchUpdate, cs.updates.chargeSense);
+      if (conflict) return res.status(400).send(conflict);
+    }
+    for (const [k, v] of Object.entries(cs.updates)) updates[`tale-light/${deviceId}/config/${k}`] = v;
+    // FW 3.7.63: board revision le43 | v44 | v45 (admin only; the admin
+    // console's one hardware setting). Replaces the stored ampGainDb /
+    // chargeSense; v45 resets touchInput to digital. Capacitive touch is only
+    // kept on a light that already has it, never on v45 (touchInputConflict()).
+    const br = boardRevUpdatesFor(req.body, isAdmin);
+    if (br.ignored) console.log(`setDeviceConfig ${deviceId}: boardRev from a non-admin ignored (admin console only)`);
+    if (!br.ok) return res.status(400).send(br.error);
+    if (touchUpdate === 'capacitive' || 'boardRev' in br.updates) {
+      const cur = (await admin.database().ref(`tale-light/${deviceId}/config`).once('value')).val() || {};
+      const conflict = touchInputConflict(cur, touchUpdate, br.updates.boardRev);
+      if (conflict) return res.status(400).send(conflict);
+    }
+    for (const [k, v] of Object.entries(br.updates)) updates[`tale-light/${deviceId}/config/${k}`] = v;
     if (Object.keys(updates).length === 0) return res.status(400).send('Nothing to update');
 
     updates[`tale-light/${deviceId}/config/updatedAt`] = Date.now();
@@ -820,11 +847,12 @@ const talelightUpload = onRequest({ timeoutSeconds: 540, memory: '2GiB', invoker
       const trackRef = admin.database().ref(`tale-light/${deviceId}/tracks`).push();
       const trackId = trackRef.key;
 
-      // Save mp3 to Storage (PRIVATE bucket since t_f8420342: no public URL,
+      // Save mp3 to Storage (PRIVATE bucket since then: no public URL,
       // clients get short-lived signed URLs). Uniform bucket-level access,
-      // so no per-object ACLs. contentDisposition names the file on download
-      // (the signed download URL also sets it); cacheControl keeps any cache
-      // from holding a copy.
+      // so no per-object ACLs. The stored contentDisposition is only the
+      // upload-time name and is NOT updated on rename: every UI download is a
+      // signed audioUrl whose response-content-disposition (current label)
+      // overrides it. cacheControl keeps any cache from holding a copy.
       const filePath = `${deviceId}/${trackId}.mp3`;
       await getBucket().file(filePath).save(mp3Buffer, {
         metadata: { contentType: 'audio/mpeg', contentDisposition: audioContentDisposition(label),
@@ -906,11 +934,11 @@ const talelightGetDeviceState = onRequest({ timeoutSeconds: 60, invoker: 'public
   if (!deviceId || !DEVICE_ID_REGEX.test(deviceId)) {
     return res.status(400).send('Invalid or missing deviceId');
   }
-  // t_a2299c48: signature check / activation code / 401 when the light must
+  // signature check / activation code / 401 when the light must
   // be activated or is enforced (log-only for every device until then).
   if (!await deviceAuth.deviceAuthGate(admin, req, res,
     { deviceId, endpoint: 'deviceState', enforceable: true, fw: deviceFw(req) })) return;
-  // t_f8420342: tales (and their audio links) only for a request signed by
+  // tales (and their audio links) only for a request signed by
   // THIS light's bound key. Anything else the gate let through (unsigned,
   // unbound key of a not-yet-enforced light, auth mode off) gets 401: the
   // light keeps its cached tales on any non-200. A gate that failed on an
@@ -942,6 +970,12 @@ const talelightGetDeviceState = onRequest({ timeoutSeconds: 60, invoker: 'public
         console.log(`deviceState ${deviceId}: screenRotation ${reportedRot} report ignored (request not validly signed)`);
       }
     }
+    // FW 3.7.62: the light's charge state (?charge=on_battery|charging|charged
+    // &vbat=<mV>, sent only while charge sense is active), signed requests only.
+    const rc = reportedCharge(req.query);
+    if (rc !== undefined && res.get('X-TL-Auth') === 'ok') {
+      await admin.database().ref(`tale-light/${deviceId}/charge`).set({ ...rc, at: Date.now() });
+    }
     const [snap, cfgSnap] = await Promise.all([
       admin.database().ref(`tale-light/${deviceId}/tracks`).once('value'),
       admin.database().ref(`tale-light/${deviceId}/config`).once('value'),
@@ -952,14 +986,14 @@ const talelightGetDeviceState = onRequest({ timeoutSeconds: 60, invoker: 'public
         const val = child.val();
         // Hidden tracks are never sent to the device — not even their metadata.
         // The device deletes any local copy when a track drops out of the poll.
-        // Metadata-less nodes (ghosts) are never real tales (t_7f80094b).
+        // Metadata-less nodes (ghosts) are never real tales.
         if (hasTrackContent(val) && !val.deleted && !val.hidden) rows.push({ trackId: child.key, ...val });
       });
       // Pinned first, then the user-defined order (reorderTracks writes 1..N),
       // then sentAt. New arrivals carry a negative playOrder so they sort first.
       sortTracksByZone(rows);
     }
-    // t_f8420342: each tale's fileUrl is a fresh V4 signed URL for the
+    // each tale's fileUrl is a fresh V4 signed URL for the
     // light's OWN object (<deviceId>/...), DEVICE_URL_TTL_MS long. Only the
     // fields the firmware reads are sent (no senderUid etc.). A signing
     // failure is a 503, never a tale without a URL: firmware drops a tale's
@@ -991,7 +1025,7 @@ const talelightGetDeviceState = onRequest({ timeoutSeconds: 60, invoker: 'public
   }
 });
 
-// GET /api/talelight/trackUrl?deviceId=X&trackId=Y   (FW 3.7.53, t_f8420342)
+// GET /api/talelight/trackUrl?deviceId=X&trackId=Y   (FW 3.7.53)
 // The light asks for a FRESH signed URL for one of its own tales when the one
 // from deviceState expired / was refused (403) mid-download, then resumes
 // with a Range request. Signed request by the light's bound key only (401
@@ -1023,7 +1057,7 @@ const talelightTrackUrl = onRequest({ timeoutSeconds: 30, invoker: 'public' }, a
   }
 });
 
-// GET /api/talelight/audioUrl?deviceId=X&trackId=Y[&download=1]  (t_f8420342)
+// GET /api/talelight/audioUrl?deviceId=X&trackId=Y[&download=1]
 // Web app + admin console: a signed URL to play (inline) or download
 // (Content-Disposition: attachment; filename=<tale name>.mp3) one tale.
 // Members of the light (any role) and admins only; 403 for anyone else.
@@ -1126,7 +1160,7 @@ const talelightSyncPlayed = onRequest({ timeoutSeconds: 60, invoker: 'public' },
   }
   if (!await deviceAuth.deviceAuthGate(admin, req, res,
     { deviceId, endpoint: 'syncPlayed', enforceable: true, fw: deviceFw(req) })) return;
-  // t_f75ac6e8 (P0c): same rule as deviceState -- only a request signed by
+  // (P0c): same rule as deviceState -- only a request signed by
   // THIS light's bound key may write played/pinned flags (401 otherwise,
   // 503 when the gate itself failed). The light keeps the flags dirty on any
   // non-200 and resends them at the next sync. The legacyPublicUrls rollback
@@ -1143,7 +1177,7 @@ const talelightSyncPlayed = onRequest({ timeoutSeconds: 60, invoker: 'public' },
     // track: a report for a track the server no longer has -- or has only as
     // a metadata-less ghost -- is IGNORED, never written. The old plain
     // multi-path update re-created {wasPlayed, wasPlayedAt} stub nodes for
-    // erased tracks (t_7f80094b). The light treats the 200 as "reported" and
+    // erased tracks. The light treats the 200 as "reported" and
     // prunes such tales itself (they are not in deviceState).
     const patches = new Map();
     const add = (list, fields) => {
@@ -1185,7 +1219,7 @@ const talelightDeleteTrack = onRequest({ timeoutSeconds: 60, invoker: 'public' }
   }
 
   try {
-    // t_f8420342: Delete = the tale leaves the web app and (next sync) the
+    // Delete = the tale leaves the web app and (next sync) the
     // light, AND its MP3 is erased from Storage at once. The RTDB node stays
     // as a deleted record (deleted/deletedAt/audioErasedAt) so ghost logic
     // and the admin history keep working; it can no longer be revived.
@@ -1317,7 +1351,7 @@ const talelightGetMyDevices = onRequest({ timeoutSeconds: 60, invoker: 'public' 
 
 // GET /api/talelight/allTracks?deviceId=XXXX
 // Called by the web UI. Members of the light (any role) and admins only
-// (t_f75ac6e8 / P0c: 403 for any other signed-in account). Returns all
+// (P0c: 403 for any other signed-in account). Returns all
 // tracks regardless of inQueue.
 const talelightGetAllTracks = onRequest({ timeoutSeconds: 60, invoker: 'public' }, async (req, res) => {
   if (req.method !== 'GET') return res.status(405).send('Method Not Allowed');
@@ -1337,8 +1371,8 @@ const talelightGetAllTracks = onRequest({ timeoutSeconds: 60, invoker: 'public' 
         // panel will be able to list and revive them). Hidden tracks DO show
         // on the web (sunk to the bottom with a shut-eye marker) — only the
         // device is denied them.
-        // Ghosts (no metadata, t_7f80094b) are never shown as tales.
-        if (hasTrackContent(val) && !val.deleted) tracks.push(clientTrack(child.key, val));   // t_f8420342: no storage ref
+        // Ghosts (no metadata) are never shown as tales.
+        if (hasTrackContent(val) && !val.deleted) tracks.push(clientTrack(child.key, val));   // no storage ref
       });
       sortTracksByZone(tracks);
     }
@@ -1370,15 +1404,10 @@ const talelightRenameTrack = onRequest({ timeoutSeconds: 60, invoker: 'public' }
     const ref = admin.database().ref(`tale-light/${deviceId}/tracks/${trackId}`);
     const r = await guardedTrackUpdate(ref, { label: label.trim() });
     if (r !== 'ok') return res.status(guardStatus(r)[0]).send(guardStatus(r)[1]);
-    const snap = await ref.once('value');
-    // Keep the downloaded file name in step with the label. Best effort: a
-    // failure here must not fail the rename (the label is the source of truth).
-    try {
-      const filePath = trackObjectPath(deviceId, trackId, snap.val());
-      await getBucket().file(filePath).setMetadata({ contentDisposition: audioContentDisposition(label.trim()) });
-    } catch (e) {
-      console.warn('renameTrack: contentDisposition update failed:', e.message);
-    }
+    // No Storage write: the downloaded file's name comes from the
+    // signed audioUrl (response-content-disposition built from the CURRENT
+    // label), so a rename needs nothing on the object and the runtime service
+    // account keeps read-only access to the audio bucket (security.md §4a).
     return res.status(200).json({ ok: true });
   } catch (err) {
     console.error('Error in talelightRenameTrack:', err);
@@ -1465,7 +1494,7 @@ const talelightCheckUpdate = onRequest({ timeoutSeconds: 60, invoker: 'public' }
   // PCBV3 only. Every firmware since 3.0.0 sends hwId=PCBV3; an absent hwId
   // is treated as PCBV3, anything else gets a 400 (hw_id.js).
   if (!requirePcbv3(hwId, res)) return;
-  // t_a2299c48: logged and answered with X-TL-* headers, but NEVER refused:
+  // logged and answered with X-TL-* headers, but NEVER refused:
   // the OTA check is how a light that can't sync gets fixed.
   await deviceAuth.deviceAuthGate(admin, req, res,
     { deviceId, endpoint: 'checkUpdate', enforceable: false, fw: deviceFw(req) });
@@ -1487,7 +1516,7 @@ const talelightCheckUpdate = onRequest({ timeoutSeconds: 60, invoker: 'public' }
     if (!fw || !fw.version || !fw.url) return res.status(200).json({ updateAvailable: false });
     if (fw.version === version)        return res.status(200).json({ updateAvailable: false });
 
-    // t_f8420342: only ever a URL in the public firmware bucket.
+    // only ever a URL in the public firmware bucket.
     const url = await publicFirmwareUrl(activeKey, fw);
     if (!url) {
       console.error(`checkUpdate: active firmware ${activeKey} has no binary in either bucket`);
@@ -1500,7 +1529,7 @@ const talelightCheckUpdate = onRequest({ timeoutSeconds: 60, invoker: 'public' }
   }
 });
 
-// GET /api/talelight/activationState?deviceId=X  (FW 3.7.46, t_075cab07)
+// GET /api/talelight/activationState?deviceId=X  (FW 3.7.46)
 // The unactivated light's poll: every ~5 s while its activation screen is on
 // it asks "am I activated yet?" with a SIGNED request. Only the device-auth
 // gate runs (the same X-TL-Auth / X-TL-Code / X-TL-Code-Left headers as
@@ -1531,7 +1560,7 @@ const talelightActivationState = onRequest({ timeoutSeconds: 30, invoker: 'publi
 // contaminated by any of the normal app's own touch-driven behavior.
 //
 // Mirrors exmachina-talkieclockie's tcTouchDiag pattern (device-facing, no
-// user session) but, since t_f75ac6e8, only from a request signed by the
+// user session) but, since then, only from a request signed by the
 // light's bound key (401 otherwise); with a much simpler
 // payload: raw samples only, plain JSON (not the packed binary wire
 // format TalkieClockie's endpoint uses) -- this collection has no
@@ -1547,7 +1576,7 @@ const talelightTouchCollect = onRequest({ invoker: 'public', timeoutSeconds: 30 
     if (req.method !== 'POST') return res.status(405).send('Method not allowed');
     const { deviceId, hwId, fwVersion, wakeCause, pollMs, sampleCount, samples } = req.body || {};
     if (!deviceId || !DEVICE_ID_REGEX.test(deviceId)) return res.status(400).send('Invalid deviceId');
-    // t_f75ac6e8 (P0c): only from a request signed by the light's bound key
+    // (P0c): only from a request signed by the light's bound key
     // (the TOUCH_COLLECT_MODE build signs every request like the normal app).
     if (!await deviceAuth.deviceAuthGate(admin, req, res,
       { deviceId, endpoint: 'touchCollect', enforceable: true, fw: deviceFw(req) })) return;
@@ -1625,7 +1654,7 @@ const talelightAdminDevices = onRequest({ timeoutSeconds: 60, invoker: 'public' 
       let trackCount = 0, deletedCount = 0, ghostCount = 0, lastSentAt = 0;
       child.child('tracks').forEach(t => {
         const v = t.val();
-        if (!hasTrackContent(v)) ghostCount++;   // t_7f80094b: not a tale
+        if (!hasTrackContent(v)) ghostCount++;   // not a tale
         else if (v.deleted) deletedCount++;
         else trackCount++;
         if ((v.sentAt || 0) > lastSentAt) lastSentAt = v.sentAt;
@@ -1643,8 +1672,14 @@ const talelightAdminDevices = onRequest({ timeoutSeconds: 60, invoker: 'public' 
         touchInputStored: touchInputIsStored(cfg),   // 3.7.39: false = the default (digital) applies
         screenRotation: storedScreenRotation(cfg),   // FW 3.7.40: 0 | 180
         screenRotationBy: cfg.screenRotationBy || null,   // 'admin' | 'device' (changed on the light) | null = default
-        ampGainDb: storedAmpGainDb(cfg),   // FW 3.7.55: 20 | 13
+        ampGainDb: boardRevDerived(storedBoardRev(cfg)).ampGainDb,   // FW 3.7.55: 20 | 13 (3.7.63: from boardRev)
         ampGainStored: ampGainIsStored(cfg),   // false = the default (20 dB) applies
+        chargeSense: boardRevDerived(storedBoardRev(cfg)).chargeSense,   // FW 3.7.62 (3.7.63: from boardRev)
+        chargeSenseStored: chargeSenseIsStored(cfg),
+        boardRev: storedBoardRev(cfg),   // FW 3.7.63: 'le43' (default) | 'v44' | 'v45'
+        boardRevStored: boardRevIsStored(cfg),   // false = derived (default le43)
+        ...(boardRevDerived(storedBoardRev(cfg)).forcesDigitalTouch ? { touchInput: 'digital' } : {}),
+        charge: child.child('charge').val() || null,   // FW 3.7.62: { state, vbatMv, at } last reported by the light
         fwVersion: child.child('fwVersion').val() || null,
         lastSeenAt: child.child('lastSeenAt').val() || 0,
         owner, memberCount, trackCount, deletedCount, ghostCount, lastSentAt,
@@ -1670,8 +1705,8 @@ const talelightAdminTracks = onRequest({ timeoutSeconds: 60, invoker: 'public' }
     const tracks = [];
     snap.forEach(child => {   // braced: truthy return cancels forEach
       const v = child.val();
-      // ghost = node without metadata (t_7f80094b): the console offers only Purge
-      tracks.push(clientTrack(child.key, v, { ghost: !hasTrackContent(v) }));   // t_f8420342: no storage ref
+      // ghost = node without metadata: the console offers only Purge
+      tracks.push(clientTrack(child.key, v, { ghost: !hasTrackContent(v) }));   // no storage ref
     });
     tracks.sort((a, b) => (a.playOrder || 0) - (b.playOrder || 0) || (a.sentAt || 0) - (b.sentAt || 0));
     return res.status(200).json({ deviceId, tracks });
@@ -1692,7 +1727,7 @@ const talelightAdminSetTrackDeleted = onRequest({ timeoutSeconds: 60, invoker: '
   }
   try {
     if (!validTrackId(trackId)) return res.status(400).send('Missing or invalid fields');
-    // t_f8420342: Delete erases the audio too (same as the owner's Delete);
+    // Delete erases the audio too (same as the owner's Delete);
     // Undelete only works for a tale whose MP3 still exists.
     if (deleted) {
       const out = await deleteTaleAndAudio(deviceId, trackId);
@@ -1736,7 +1771,7 @@ const talelightAdminSetPlayed = onRequest({ timeoutSeconds: 60, invoker: 'public
 // HARD delete of a GHOST only: a track node without metadata (no fileUrl),
 // see track_guard.js. A real tale (soft-deleted or not) is refused with 409 so
 // it can always be undeleted. Also removes <deviceId>/<trackId>.mp3 if an
-// orphaned object is left. Logs what it removed. (t_7f80094b)
+// orphaned object is left. Logs what it removed.
 const talelightAdminPurgeTrack = onRequest({ timeoutSeconds: 60, invoker: 'public' }, async (req, res) => {
   if (req.method !== 'POST') return res.status(405).send('Method Not Allowed');
   if (!await requireAdmin(req, res)) return;
@@ -1887,7 +1922,7 @@ const talelightAdminReorder = onRequest({ timeoutSeconds: 60, invoker: 'public' 
 
 // POST /api/talelight/adminDeleteDevice — HARD delete: RTDB node, ownership,
 // every member's user index, and all Storage audio under the device prefix.
-// FW 3.7.42 (t_79d49777): also the device-auth record (tale-light-auth/<id>),
+// FW 3.7.42: also the device-auth record (tale-light-auth/<id>),
 // and a tombstone tale-light-deleted/<id> listing the light's keys, written in
 // the SAME atomic update. The light itself (a request signed by one of those
 // keys) then gets 410 {error:'device_deleted'} from deviceState/syncPlayed,
@@ -1922,7 +1957,7 @@ const talelightAdminDeleteDevice = onRequest({ timeoutSeconds: 120, invoker: 'pu
     console.log(JSON.stringify({ tlAdminDelete: deviceId, by: decoded.email || decoded.uid, kids: tomb.kidCount }));
 
     const [files] = await getBucket().getFiles({ prefix: `${deviceId}/` });
-    // t_f8420342: every audio object of the light; a failed delete is logged
+    // every audio object of the light; a failed delete is logged
     // (firmware/scripts/private-audio-backfill.js finds leftovers) instead of swallowed.
     const results = await Promise.all(files.map(f => f.delete().then(() => true, (e) => {
       console.error(`adminDeleteDevice ${deviceId}: delete ${f.name} failed:`, e.message); return e.code === 404;
@@ -1936,7 +1971,7 @@ const talelightAdminDeleteDevice = onRequest({ timeoutSeconds: 120, invoker: 'pu
   }
 });
 
-// t_f8420342: firmware binaries live in their OWN public-read bucket
+// firmware binaries live in their OWN public-read bucket
 // (FW_BUCKET = <project-id>-talelight-fw, allUsers legacyObjectReader: get
 // by exact URL, no listing), same object naming (firmware/PCBV3/<key>.bin) as
 // the build-time publisher (firmware/scripts/publish-firmware.js), so the
@@ -2057,7 +2092,7 @@ const talelightAdminDeleteFirmware = onRequest({ timeoutSeconds: 60, invoker: 'p
   if (!requirePcbv3(hwId, res)) return;
   if (!key || /[.#$/\[\]]/.test(key))      return res.status(400).send('Missing key');
   try {
-    // t_f8420342: both buckets (a pre-split copy may still sit in the audio bucket)
+    // both buckets (a pre-split copy may still sit in the audio bucket)
     for (const b of [getFwBucket(), getBucket()]) {
       try { await b.file(`${FIRMWARE_STORAGE_ROOT}/${key}.bin`).delete(); }
       catch (e) { if (e.code !== 404) throw e; }
@@ -2075,7 +2110,7 @@ const talelightAdminDeleteFirmware = onRequest({ timeoutSeconds: 60, invoker: 'p
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  Device authentication, Option A (t_a2299c48) -- see device_auth.js
+//  Device authentication, Option A -- see device_auth.js
 // ═══════════════════════════════════════════════════════════════════════════
 
 // GET  /api/talelight/deviceAuth?deviceId=X  -> activation status

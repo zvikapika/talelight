@@ -27,7 +27,7 @@ static_assert(!streq(TL_SITE_HOST, "your-project-id.web.app"),
 #endif
 
 #define PRODUCT_NAME     "TaleLight"
-#define FW_VERSION       "3.7.58"
+#define FW_VERSION       "3.7.63"
 
 // 3.7.19: how long the end-of-firmware-check screen ("Firmware 3.7.19" /
 // "up to date" | "check failed") and the post-OTA "Updated to 3.7.19" stay up.
@@ -199,11 +199,13 @@ static_assert(!streq(TL_SITE_HOST, "your-project-id.web.app"),
 #define PERIPHERAL_POWER_PIN  27   // POWER_CTRL net
 
 // I2C (new on this board vs. TaleLight's old ESP32-S3 hardware, added for
-// exmachina-common-oled-util). Pull-ups on this board's design go to
-// always-on 3.3V, NOT VCC_SW -- irrelevant to firmware (no different
-// sequencing needed for I2C than any other bus), noted here only because
-// it's a real hardware fact worth knowing if the OLED ever misbehaves
-// during the PERIPHERAL_POWER_PIN transition.
+// exmachina-common-oled-util). Pull-ups R8/R12 (4.7K) go to the always-on
+// VCC, NOT VCC_SW, on every board revision (v3..v4.4), while the OLED (J11)
+// is on VCC_SW. 3.7.61: so with the rail off the pull-ups back-power the OLED
+// through SDA/SCL whatever the firmware does (bench v4.2: VCC_SW ~1.1 V, the
+// OLED still ACKs) -- a board-level fix (R8/R12 to VCC_SW). The firmware's
+// part: Wire.end() + both pins undriven, no internal pull, before every
+// rail-off (bus_park.h), and Wire only begins after the rail is up.
 #define I2C_SDA_PIN      21
 #define I2C_SCL_PIN      14
 
@@ -235,7 +237,7 @@ static_assert(!streq(TL_SITE_HOST, "your-project-id.web.app"),
 #define DIN_RELEASE_WAIT_MS   3000UL // sleep entry: wait this long for a held input to be released
 #define DIN_ARM_SETTLE_MS     120UL  // 3.7.35: after railOff(), before the arm check (= TOUCH_ARM_SETTLE_MS)
 #define DIN_ARM_CHECK_MS      50UL   // 3.7.35: arm check window; ANY active sample -> not released
-// 3.7.57 (TalkieClockie 1.9.89 / t_5ee41c9f, ported): a line that reads active
+// 3.7.57 (TalkieClockie 1.9.89, ported): a line that reads active
 // in the check window gets up to this long (rail off, debounced) to read
 // released before the sleep is armed; how long it stayed active is logged
 // (din_act_ms: a finger lifting takes hundreds of ms, a blip tens). Still
@@ -245,6 +247,9 @@ static_assert(!streq(TL_SITE_HOST, "your-project-id.web.app"),
 // Release wakes in a row (no other wake between them) before a sleep entry
 // that reads active falls back to knob / timer only (a chattering line).
 #define DIN_RELEASE_WAKE_MAX  4
+// 3.7.61: sleep entry, rail off: GPIO39 sampled this long; any LOW sample ->
+// the knob ext1 wake is not armed for this sleep (main.cpp armKnobWake()).
+#define KNOB_ARM_CHECK_MS     30UL
 // Extra buttons TaleLight has that StoryBox/TalkieClockie don't. Both are
 // genuinely free, non-strapping pins per the approved v3 pin budget.
 #define PIN_BACK_BTN     5
@@ -661,8 +666,12 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 // Longest fileUrl a pending download can carry (signed URLs are ~1 KB).
 #define DL_URL_MAX          1536
 #define DL_CHUNK_BYTES      (32 * 1024)
+// 3.7.59: the chunk buffer is taken only once the TLS session is
+// up (sd_util.cpp TrackDlHooks::takeBuffer()); with the session's two ~16.7 KB
+// record buffers allocated, 32 KB usually doesn't fit and this one is used.
+#define DL_CHUNK_MIN_BYTES  4096
 #define DL_IDLE_TIMEOUT_MS  15000
-// 3.7.53 (t_f8420342): the audio bucket is private; fileUrl is a V4 signed
+// 3.7.53: the audio bucket is private; fileUrl is a V4 signed
 // URL (60 min) from the light's signed deviceState. One downloadTrack() call
 // resumes a stalled / dropped transfer with a Range request up to
 // DL_MAX_RESUMES times, and fetches a fresh signed URL (GET /trackUrl) on a
@@ -803,6 +812,25 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 // every other color this strip ever shows (blue/green/purple/orange sync
 // cues, warm lamp tones) so it can't be mistaken for anything else.
 #define COLOR_TOUCH_COLLECT_CUE 0xFFFFFF
+// ── 3.7.62: charging / charged indication (charge_state.h) ─────────────────
+// soundapp v4.5+ only: GPIO15 = USB-present sense (R27 100k / R28 150k from
+// the D32's /5V + C17 100 nF; ~3.0 V with USB, 0 V without). Read only while
+// the per-device admin setting chargeSense is on AND touchInput is digital
+// (on v3-v4.4 boards GPIO15 is the native touch pad TOUCH_PIN).
+#define CHARGE_SENSE_PIN        15
+#define CHG_VBAT_SAMPLE_MS      2000UL   // VBAT (GPIO35) sample period while charge sense is on
+#define CHG_USB_SETTLE_MS       30UL     // boot / sleep-entry read: GPIO15 sampled this long, any HIGH = present
+#define CHG_FALSE_WAKE_MAX      3        // USB wakes in a row that found no USB: stop arming the USB wake
+#define CHG_USB_SLEEP_TIMER_S   60       // a sleep entered WITH USB present (edge paths): timer capped so it re-checks
+// Lamp off, idle: CHARGING = amber breathing (floor .. peak of COLOR_CHARGING),
+// CHARGED = dim green, constant. Both are scaled by the brightness % like
+// every status colour. On this linear WS2812B strip green carries ~1.7x the
+// light of red per count, so amber is R:G ~ 3.5:1 (0xFF4800 shape).
+#define COLOR_CHARGING          0x401200 // amber at its peak (R 64, G 18): about lamp level 1
+#define CHG_AMBER_FLOOR_X1000   100      // the breathing's floor: 10 % of the peak
+#define COLOR_CHARGED           0x001A00 // dim green (G 26)
+#define LED_CHARGE_BREATHE_MS   3500     // sine period (amber and the lamp's charging pulse)
+
 #define LED_PULSE3_STEP     4
 #define LED_PULSE3_STEP_MS  8
 #define LED_FADE_MS       250
@@ -1130,7 +1158,7 @@ static_assert(AUDIO_MAX_GAIN * (65.0f / 28.0f) <= 1.0f,
 // (GPIO27): R19 100K / C15 1 uF / R20 1M charge /MUTE_N from VCC_SW, which
 // drives the amp's SHDN (enables ~63 ms after GPIO27 is steadily high) and
 // the DAC's XSMT (~135 ms); D1 + R22 100R discharge it within ~0.35 ms when
-// GPIO27 is driven LOW (exmachina-pcb soundapp/v4.3/CHANGES.md). During the
+// GPIO27 is driven LOW (the soundapp v4.3 PCB change notes). During the
 // 20 kHz soft-start ramp the PWM low phases keep /MUTE_N discharged, so the
 // mute timers start at the END of the ramp. The firmware side (rail_seq.h):
 //  - I2S silence (clocks + zeroed DMA) right after the rail is fully on, at

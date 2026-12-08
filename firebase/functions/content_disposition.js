@@ -1,10 +1,12 @@
 // Content-Disposition for a tale's mp3 object in Storage.
 //
-// The web app and the admin console download a tale with a plain link to the
-// public storage.googleapis.com URL (no cross-origin fetch). A link's
-// `download` attribute is ignored cross-origin, so the object itself carries
-// `attachment` + the file name. <audio> playback and the firmware's
-// HTTPClient download ignore this header.
+// The web app and the admin console download a tale with a plain link to a
+// signed storage.googleapis.com URL (audioUrl?download=1). A
+// link's `download` attribute is ignored cross-origin, so the URL is signed
+// with response-content-disposition = this value for the tale's CURRENT label;
+// that overrides the object's stored header (set once at upload, not updated
+// on rename since then). <audio> playback and the firmware's HTTPClient
+// download ignore this header.
 //
 // filename=  : ASCII fallback (old clients). Hebrew-only labels fall back to "tale".
 // filename*= : RFC 5987/6266 UTF-8 name, so Hebrew titles keep their name.

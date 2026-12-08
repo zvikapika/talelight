@@ -68,6 +68,6 @@ test('setDeviceConfig step: admins only; a non-admin value is ignored, never sto
 test('index.js wires the step into setDeviceConfig and adminDevices', () => {
   const src = fs.readFileSync(path.join(__dirname, '../index.js'), 'utf8');
   assert.match(src, /ampGainUpdatesFor\(req\.body, isAdmin\)/);
-  assert.match(src, /ampGainDb: storedAmpGainDb\(cfg\)/);
+  assert.match(src, /ampGainDb: boardRevDerived\(storedBoardRev\(cfg\)\)\.ampGainDb/);   // 3.7.63: derived from boardRev
   assert.match(src, /ampGainStored: ampGainIsStored\(cfg\)/);
 });

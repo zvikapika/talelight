@@ -2,6 +2,7 @@
 #include "touch_sense.h"   // 3.7.26: strip changes move the touch baseline (F1)
 #include "pulse_timing.h"  // 3.7.37: new-tales gap pulse
 #include "led_layout.h"    // 3.7.58: every positional pattern derives from LED_COUNT
+#include "charge_state.h"  // 3.7.62: breatheValue()
 
 // GRB-order strip on this board, driven via I2S1 DMA -- see
 // exmachina-common-led-util's header comment for why NeoPixelBus (not
@@ -109,6 +110,37 @@ private:
 static SolidEffect   _solid;
 static PulseEffect    _pulse;
 static GapPulseEffect _gapPulse;
+
+// 3.7.62: charging breathing (see ledSetBreathe()). The brightness % is read
+// per frame, so ledSetBrightnessPct() (applyLeds() calls it every time) never
+// restarts the phase.
+class BreatheEffect : public LedEffect {
+public:
+  void reset(uint32_t color, uint16_t lo, uint16_t hi, uint16_t start, uint32_t periodMs) {
+    _color = color; _lo = lo; _hi = hi; _start = start; _periodMs = periodMs; _started = false;
+  }
+  bool same(uint32_t color, uint16_t lo, uint16_t hi, uint32_t periodMs) const {
+    return color == _color && lo == _lo && hi == _hi && periodMs == _periodMs;
+  }
+  void setPct(uint8_t pct) { _pct = pct; }
+  bool tick(RgbColor *pixels, uint16_t count, uint32_t nowMs) override {
+    if (!_started) { _started = true; _startMs = nowMs; }
+    const float v = breatheValue(_lo, _hi, _start, _periodMs, nowMs - _startMs) * (float)_pct / 100000.0f;
+    RgbColor c(ch((_color >> 16) & 0xFF, v), ch((_color >> 8) & 0xFF, v), ch(_color & 0xFF, v));
+    for (uint16_t i = 0; i < count; i++) pixels[i] = c;
+    return false;
+  }
+private:
+  static uint8_t ch(uint32_t full, float scale) {
+    const float x = (float)full * scale + 0.5f;
+    return x >= 255.0f ? 255 : x <= 0.0f ? 0 : (uint8_t)x;
+  }
+  uint32_t _color = 0, _periodMs = 1, _startMs = 0;
+  uint16_t _lo = 0, _hi = 0, _start = 0;
+  uint8_t  _pct = 100;
+  bool     _started = false;
+};
+static BreatheEffect  _breathe;
 // The gap pulse is the strip's live effect and its cycle should continue
 // (a forced re-apply of the same colour keeps the phase). Cleared by every
 // other path that takes the strip over.
@@ -175,6 +207,10 @@ void ledSetMode(LedMode mode, uint32_t color) {
       if (keepGapPhase) _gapPulse.setHigh(_toRgbDimmed(color));
       else _gapPulse.reset(_toRgbDimmed(color), LED_NEWMSG_RAMP_MS, LED_NEWMSG_DARK_MS);
       led.setEffect(_gapPulse);
+      break;
+    case LED_MODE_BREATHE:   // 3.7.62: only re-applied here (ledSetBrightnessPct); the range comes from ledSetBreathe()
+      _breathe.setPct(_brightnessPct);
+      led.setEffect(_breathe);
       break;
     case LED_MODE_RAINBOW:
       // Fade in from black over LED_FADE_MS rather than cutting straight to
@@ -324,6 +360,20 @@ void ledPulseN(uint32_t color, int count) {
   LedMode m = _mode; uint32_t c = _color;
   _mode = LED_MODE_OFF; _color = c + 1;   // force ledSetMode to re-apply
   ledSetMode(m, c);
+}
+
+// 3.7.62
+void ledSetBreathe(uint32_t color, uint16_t loX1000, uint16_t hiX1000, uint16_t startX1000, uint32_t periodMs) {
+  const bool keepPhase = _mode == LED_MODE_BREATHE && !_fadeToActive && _breathe.same(color, loX1000, hiX1000, periodMs);
+  _fadeToActive = false;
+  _gapActive = false;
+  _rainbowFadingIn = false;
+  if (!keepPhase) _breathe.reset(color, loX1000, hiX1000, startX1000, periodMs);
+  _breathe.setPct(_brightnessPct);
+  led.setEffect(_breathe);
+  _mode  = LED_MODE_BREATHE;
+  _color = color;
+  noteLedIfChanged(0);
 }
 
 // Immediate solid fill, no fade -- syncs _mode/_color so a later

@@ -1,4 +1,4 @@
-// FW 3.7.53 (t_f8420342): see dl_resume.h. Pure; native-tested.
+// FW 3.7.53: see dl_resume.h. Pure; native-tested.
 #include "dl_resume.h"
 
 #include <stdlib.h>
@@ -53,6 +53,7 @@ const char *dlEndName(DlEnd e) {
     case DLE_TOO_BIG: return "too-big";
     case DLE_STALLED: return "stalled";
     case DLE_BAD_RANGE: return "bad-range";
+    case DLE_NO_MEM: return "no-mem";
   }
   return "?";
 }
@@ -127,19 +128,32 @@ DlReport dlRun(const char *url, DlTransport &t, DlSink &s, DlHooks &h, const DlL
     }
     if (!timing) { timing = true; t0 = t.nowMs(); }
 
-    // Body.
-    bool closed = false, stalled = false;
+    // Body. 3.7.59: with buf == nullptr the chunk buffer is taken now (the
+    // TLS session is up) and given back before any further request.
+    uint8_t *b = buf;
+    int bl = bufLen;
+    const bool lazy = buf == nullptr;
+    if (lazy) {
+      b = h.takeBuffer(bl);
+      if (!b || bl <= 0) {
+        if (b) h.giveBuffer(b);
+        t.end();
+        return finish(DLE_NO_MEM);
+      }
+    }
+    bool closed = false, stalled = false, failed = false;
+    DlEnd failEnd = DLE_OK;
     uint32_t lastData = t.nowMs();
     for (;;) {
-      if (h.abortRequested()) { t.end(); return finish(DLE_ABORTED); }
-      const int n = t.read(buf, bufLen);
+      if (h.abortRequested()) { failed = true; failEnd = DLE_ABORTED; break; }
+      const int n = t.read(b, bl);
       if (n > 0) {
-        if (!s.write(buf, n)) { t.end(); return finish(DLE_WRITE); }
+        if (!s.write(b, n)) { failed = true; failEnd = DLE_WRITE; break; }
         lastData = t.nowMs();
         const uint32_t have = s.size();
         h.progress(have, rep.total);
         if (rep.total > 0 && have >= (uint32_t)rep.total) break;   // all bytes in
-        if (have > lim.maxBytes) { t.end(); return finish(DLE_TOO_BIG); }
+        if (have > lim.maxBytes) { failed = true; failEnd = DLE_TOO_BIG; break; }
       } else if (n < 0) {
         closed = true; break;
       } else if (t.nowMs() - lastData > lim.idleTimeoutMs) {
@@ -149,6 +163,8 @@ DlReport dlRun(const char *url, DlTransport &t, DlSink &s, DlHooks &h, const DlL
       }
     }
     t.end();
+    if (lazy) h.giveBuffer(b);
+    if (failed) return finish(failEnd);
     const uint32_t have = s.size();
     if (rep.total > 0 && have >= (uint32_t)rep.total) return finish(DLE_OK);
     if (rep.total <= 0) {

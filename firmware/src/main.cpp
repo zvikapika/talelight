@@ -74,6 +74,8 @@
 #include "screen_rot.h"     // 3.7.40: per-device 180-degree screen rotation
 #include "deleted_reset.h"  // 3.7.42: a deleted light resets itself to a new device
 #include "sync_auth.h"      // 3.7.49: deviceState 401 -> activation screen / one retry, never raw
+#include "charge_state.h"   // 3.7.62: charging / charged indication (GPIO15 USB sense, v4.5+ boards)
+#include "board_rev.h"      // 3.7.63: admin "Board revision" -> amp gain + charge sense (+ digital touch on v4.5)
 #include <lwip/sockets.h>   // 3.7.32: netAbortKick() (socket shutdown)
 #include <esp_wifi.h>       // 3.7.32: netAbortKick() (esp_wifi_scan_stop)
 
@@ -222,6 +224,59 @@ static void ampGainApply(bool amp13, const char *why) {
   audioSetAmpGain13(amp13);
   LOGF("[cfg] ampGainDb %u (%s)\n", (unsigned)ampGainDb(amp13), why);
 }
+
+// ── Board revision (3.7.63, board_rev.h) ───────────────────────────────────
+// ONE admin setting (deviceState config boardRev le43 | v44 | v45, default
+// le43) that the per-board settings are derived from: amp gain (v44/v45: 13 dB
+// amp, digital ceiling x 2.321 = +7.3 dB, amp_gain.h), charge sense (v45) and,
+// on v45, the digital touch input (GPIO15 = USB sense). The derived values go
+// through the existing 3.7.55 / 3.7.62 / 3.7.34 paths and their NVS keys
+// ("amp13", "chgs", "tinput"); NVS "brev" holds the revision itself. Missing
+// (a light updated from <= 3.7.62, or a server that never sent it) -> derived
+// from "amp13" / "chgs" (boardRevFromLegacy()).
+static BoardRev gBoardRev = kBoardRevDefault;
+static bool     gBoardRevStored = false;   // NVS "brev" present
+static void boardRevLog(uint8_t src) {   // src: 0 boot, 1 sync
+  int32_t v[] = {(int32_t)gBoardRev, (int32_t)ampGainDb(boardRevAmp13(gBoardRev)), boardRevChargeSense(gBoardRev) ? 1 : 0,
+                 boardRevForcesDigitalTouch(gBoardRev) ? 1 : 0, gBoardRevStored ? 1 : 0};
+  remoteLogAdd(RL_BREV, src, (uint8_t)gBoardRev, v, sizeof(v) / sizeof(*v));
+}
+// setup(), before chgBootInit() and the amp-gain read: the revision from NVS;
+// makes the derived NVS copies agree with it (a reset between the writes of a
+// sync can't leave them split). Logs the derived settings (Serial, every boot).
+static void boardRevBootLoad() {
+  prefs.begin("tl", false);
+  BoardRev r;
+  gBoardRevStored = prefs.isKey("brev") && boardRevFromNvs(prefs.getUChar("brev", 0xFF), &r);
+  const bool amp13 = prefs.getUChar("amp13", 0) == 1, chgs = prefs.getUChar("chgs", 0) == 1;
+  if (gBoardRevStored) {
+    gBoardRev = r;
+    if (amp13 != boardRevAmp13(r)) prefs.putUChar("amp13", boardRevAmp13(r) ? 1 : 0);
+    if (chgs != boardRevChargeSense(r)) prefs.putUChar("chgs", boardRevChargeSense(r) ? 1 : 0);
+  } else {
+    gBoardRev = boardRevFromLegacy(amp13, chgs);
+  }
+  prefs.end();
+  Serial.printf("[cfg] boardRev %s (%s, %s) -> ampGainDb %u (digital boost %s), chargeSense %s%s\n",
+                boardRevName(gBoardRev), boardRevLabel(gBoardRev), gBoardRevStored ? "stored" : "not set: from amp13/chgs",
+                (unsigned)ampGainDb(boardRevAmp13(gBoardRev)), boardRevAmp13(gBoardRev) ? "+7.3 dB" : "off",
+                boardRevChargeSense(gBoardRev) ? "on" : "off",
+                boardRevForcesDigitalTouch(gBoardRev) ? ", touch input forced digital (GPIO34)" : "");
+}
+// A sync's boardRev (the derived keys are applied by the per-key code).
+static void boardRevFromSync(BoardRev r) {
+  if (gBoardRevStored && r == gBoardRev) return;
+  const BoardRev from = gBoardRev;
+  gBoardRev = r;
+  gBoardRevStored = true;
+  prefs.begin("tl", false);
+  prefs.putUChar("brev", (uint8_t)r);
+  prefs.end();
+  LOGF("[cfg] boardRev %s (%s) from sync (was %s) -> ampGainDb %u, chargeSense %s%s\n", boardRevName(r),
+       boardRevLabel(r), boardRevName(from), (unsigned)ampGainDb(boardRevAmp13(r)),
+       boardRevChargeSense(r) ? "on" : "off", boardRevForcesDigitalTouch(r) ? ", touch input digital" : "");
+  boardRevLog(1);
+}
 static void loadTouchSensitivity(bool logIt) {
   uint16_t x10 = kTouchDropDefaultX10;
   TouchSensSource src = TSENS_SRC_DEFAULT;
@@ -271,7 +326,10 @@ static void loadTouchSensitivity(bool logIt) {
   // 3.7.55: the amplifier gain -- same rule (card is the source once readable;
   // a file without the key is rewritten with the one in use).
   if (sd.hasAmpGain) {
-    if (sd.amp13 != gAmp13) { ampGainApply(sd.amp13, "SD card differs from NVS"); ampGainSaveNvs(); }
+    // 3.7.63: once a boardRev is stored it decides the gain; a card that
+    // disagrees is rewritten below instead of applied.
+    if (sd.amp13 != gAmp13 && gBoardRevStored) rewrite = true;
+    else if (sd.amp13 != gAmp13) { ampGainApply(sd.amp13, "SD card differs from NVS"); ampGainSaveNvs(); }
   } else {
     rewrite = true;
   }
@@ -436,6 +494,40 @@ static unsigned long volumeChangedAtMs = 0;
 static unsigned long seekChangedAtMs = 0;
 
 // ══════════════════════════════════════════════════════════════════════════
+//  3.7.62: charge sense state (charge_state.h). Logic further down
+//  (chgBootInit() / chgTick() / chgDormant*() / chgArmUsbWake()).
+// ══════════════════════════════════════════════════════════════════════════
+static bool          gChgCfg     = false;   // admin setting chargeSense (NVS "chgs"), default OFF
+static bool          gChgActive  = false;   // decided at boot: setting on + digital input + divider found
+static ChargeTracker gChg;
+// "Dormant" = idle on USB: where the light would deep-sleep it stays awake
+// instead (lamp hidden and screen off exactly as in deep sleep, LEDs show the
+// charge state, background syncs run on the sleep plan's schedule).
+static bool          sChgDormant = false;
+static unsigned long sChgDormantInputMs = 0;   // lastInputMs at dormant entry (any change = input -> awake)
+static uint32_t      sChgDormantSinceMs = 0;
+static uint32_t      sChgReapplyAtMs = 0;      // re-run applyLeds() after a lamp crossfade (charging pulse)
+static bool          sChgUsbBoot = false;      // this boot is the USB plug-in wake (or USB found on a wake that would sleep at once)
+static RTC_DATA_ATTR uint8_t rtcChgLayout = 0;       // ChgWakeLayout armed for the sleep that just ended
+static RTC_DATA_ATTR uint8_t rtcChgFalseWakes = 0;   // USB wakes in a row that found no USB
+static bool          sChgPlanValid = false;       // dormant: the background-sync schedule (chgDormantSyncTick())
+static uint32_t      sChgPlanAtMs = 0, sChgPlanLenMs = 0;
+
+static bool chgIndicating() { return gChgActive && gChg.state() != CHG_ON_BATTERY; }
+static bool chgKeepAwake()  { return gChgActive && gChg.usb(); }
+static void chgLog(uint8_t what, uint8_t detail);   // ev=chg (defined with the sleep-arm helpers)
+
+// The lamp's CHARGING pulse: the level's own range from the real level table
+// (LAMP_LEVEL_PWM_1..3, the drive values before the brightness %; there is no
+// gamma stage, the table itself is the perceptual scale), as thousandths of
+// LAMP_COLOR. Top cap = the top level at 100 % brightness (today's maximum).
+static void ledLampChargePulse() {
+  static const float kPwm[LAMP_LEVELS] = {LAMP_LEVEL_PWM_1, LAMP_LEVEL_PWM_2, LAMP_LEVEL_PWM_3};
+  const LampPulse p = chargeLampPulse(kPwm, LAMP_LEVELS, lampIdx, chargeLampCapPwm(LAMP_LEVEL_PWM_3, cfgBrightnessPct));
+  auto x1000 = [](float pwm) { return (uint16_t)(pwm * 1000.0f / 255.0f + 0.5f); };
+  ledSetBreathe(LAMP_COLOR, x1000(p.low), x1000(p.high), x1000(kPwm[lampIdx]), LED_CHARGE_BREATHE_MS);
+}
+// ══════════════════════════════════════════════════════════════════════════
 //  LED arbitration
 // ══════════════════════════════════════════════════════════════════════════
 static void applyLeds() {
@@ -446,9 +538,19 @@ static void applyLeds() {
   // underneath this; cfgBrightnessPct multiplies on top of that, it
   // doesn't replace it.
   ledSetBrightnessPct(cfgBrightnessPct);
+  // 3.7.62: while dormant (idle on USB = where the light would be asleep) the
+  // lamp and the new-tales purple are hidden as in deep sleep; the charge
+  // state shows instead. Playback always wins.
+  const bool charging = chgIndicating() && gChg.state() == CHG_CHARGING;
   if (appState == PLAYING)      ledSetMode(LED_MODE_RAINBOW);
-  else if (unseenMessages)      ledSetMode(LED_MODE_PULSE_GAP, COLOR_NEW_MSGS);   // 3.7.37: slower + 3 s dark
-  else if (lampIdx >= 0)        ledSetMode(LED_MODE_SOLID, lampColor());
+  else if (unseenMessages && !sChgDormant) ledSetMode(LED_MODE_PULSE_GAP, COLOR_NEW_MSGS);   // 3.7.37: slower + 3 s dark
+  else if (lampIdx >= 0 && !sChgDormant) {
+    if (charging) ledLampChargePulse();   // 3.7.62: breathing around the level
+    else          ledSetMode(LED_MODE_SOLID, lampColor());
+  }
+  else if (charging)            ledSetBreathe(COLOR_CHARGING, CHG_AMBER_FLOOR_X1000, 1000, CHG_AMBER_FLOOR_X1000,
+                                              LED_CHARGE_BREATHE_MS);   // 3.7.62: amber
+  else if (chgIndicating())     ledSetMode(LED_MODE_SOLID, COLOR_CHARGED);   // 3.7.62: dim green
   else                          ledSetMode(LED_MODE_OFF);
 }
 
@@ -867,7 +969,7 @@ static int httpsWithLeaseRetry(const char* what, const String& url, const String
   // 3.7.21: a 401 whose answer just set the clock (the light had no time
   // yet, so its signature's timestamp was outside the server's window):
   // sign again with the right time, once.
-  // 3.7.49 (t_fb2187b2): also when the clock was unset at signing time but
+  // 3.7.49: also when the clock was unset at signing time but
   // SNTP set it while the request was in flight (lastHttp.resign): on
   // 2026-12-02 11:45:41Z exactly that left the erased bench light with one
   // bare 401 "invalid" (reason bad-ts) and "Not authorised / code 401".
@@ -1690,7 +1792,7 @@ static int syncAborted(CrashStage stage, int newCount) {
 // catDownloadPending() walks the list and keeps the catalog rules).
 struct DlCtx { bool showUi; uint64_t *freeB; };
 
-// 3.7.53 (t_f8420342): a FRESH signed audio URL for one of this light's tales
+// 3.7.53: a FRESH signed audio URL for one of this light's tales
 // (the one from deviceState expired or was refused mid-download). Signed GET
 // /trackUrl (the server answers only this light's own, live tales); runs
 // between two download requests, never next to a second TLS session.
@@ -1775,6 +1877,42 @@ static DlOutcome dlOne(int slot, const TrackMeta &m, const char *url, void *vctx
   delay(1500);
   ESP.restart();
   while (true) delay(1000);
+}
+
+// ── 3.7.62: charge sense setting from the sync, report to the server ───────
+// Charge sense OFF -> at once (no more GPIO15 reads, LEDs back to normal, the
+// normal sleep timing). ON -> from the next wake/boot: GPIO15 has been the
+// touch driver's pad since this boot's touchSenseBegin() (charge sense was
+// off then), so it is only taken over at a boot that never touches it.
+static void chgDeactivate(const char *why, uint8_t detail) {
+  if (!gChgActive) return;
+  LOGF("[chg] charge sense OFF now: %s\n", why);
+  gChgActive = false;
+  sChgDormant = false;
+  sChgReapplyAtMs = 0;
+  chgLog(CHGL_OFF, detail);
+  if (appState != PLAYING) applyLeds();
+}
+
+static void applyChargeSenseFromSync(const DsConfig &c) {
+  if (!c.hasChargeSense || c.chargeSense == gChgCfg) return;
+  gChgCfg = c.chargeSense;
+  prefs.begin("tl", false);
+  prefs.putUChar("chgs", gChgCfg ? 1 : 0);
+  prefs.end();
+  if (!gChgCfg) chgDeactivate("turned off in the admin console", 2);
+  else LOGF("[cfg] chargeSense on (saved) -- %s\n", tinTargetCfg().mode == TIN_DIGITAL ? "active from the light's next wake"
+                                                    : "but touchInput is capacitive: stays off (GPIO15 = touch pad)");
+}
+
+// deviceState query (signed like the rest): "&charge=charging&vbat=4123"
+// while charge sense is active, "" otherwise (older servers ignore it).
+static const char *chgReportParam() {
+  static char buf[48];
+  if (!gChgActive) return "";
+  snprintf(buf, sizeof(buf), "&charge=%s&vbat=%u", chargeStateName(gChg.state()),
+           (unsigned)(gChg.filteredMv() ? gChg.filteredMv() : rtcLastBattMv));
+  return buf;
 }
 
 static int pollAndSyncCore(bool interactive) {
@@ -1883,7 +2021,7 @@ static int pollAndSyncCore(bool interactive) {
   // the rest of the query); the server stores it and echoes it in config.
   const bool rotReported = gScrRot.reportPending;
   int dsCode = httpsWithLeaseRetry("GET", String(API_BASE) + "/deviceState?deviceId=" + deviceId +
-                                              screenRotReportParam(gScrRot),
+                                              screenRotReportParam(gScrRot) + chgReportParam(),   // 3.7.62: + charge report
                                    nullptr, nullptr, dsSink, &catDiag);
   // 3.7.42: the admin deleted this light (deleted_reset.h). One answer is
   // never enough: wait DELETED_CONFIRM_WAIT_MS and ask again with a fresh
@@ -1900,7 +2038,7 @@ static int pollAndSyncCore(bool interactive) {
       while (millis() - tw < DELETED_CONFIRM_WAIT_MS && !gSyncAbort.requested()) { ledTick(); delay(20); }
       if (!gSyncAbort.requested()) {
         dsCode = httpsWithLeaseRetry("GET", String(API_BASE) + "/deviceState?deviceId=" + deviceId +
-                                                screenRotReportParam(gScrRot),
+                                                screenRotReportParam(gScrRot) + chgReportParam(),   // 3.7.62: + charge report
                                      nullptr, nullptr, dsSink, &catDiag);
         st = delConfirmStep(dc, dsCode == 410 && lastHttp.deleted, millis());
         if (st == DEL_WIPE) resetAsNewDevice(dsCode, millis() - dc.firstMs);   // does not return
@@ -1910,7 +2048,7 @@ static int pollAndSyncCore(bool interactive) {
       }
     }
   }
-  // 3.7.49 (t_fb2187b2, sync_auth.h): a 401 never reaches the screen raw.
+  // 3.7.49 (sync_auth.h): a 401 never reaches the screen raw.
   // Without a showable code: "Not activated yet - connecting..." and ONE more
   // request (signed with the clock the answer set); a 200 then just carries on.
   sAuth401Flags = 0;
@@ -1926,7 +2064,7 @@ static int pollAndSyncCore(bool interactive) {
       while (millis() - tw < SYNC_AUTH_RETRY_WAIT_MS && !gSyncAbort.requested()) { ledTick(); delay(20); }
       if (!gSyncAbort.requested()) {
         dsCode = httpsWithLeaseRetry("GET", String(API_BASE) + "/deviceState?deviceId=" + deviceId +
-                                                screenRotReportParam(gScrRot),
+                                                screenRotReportParam(gScrRot) + chgReportParam(),   // 3.7.62: + charge report
                                      nullptr, nullptr, dsSink, &catDiag);
         LOGF("[auth] deviceState retry: %d, auth state %u, code %s\n", dsCode, (unsigned)deviceAuthState(),
              deviceAuthCode()[0] ? deviceAuthCode() : "-");
@@ -2014,10 +2152,14 @@ static int pollAndSyncCore(bool interactive) {
                       c.hasOledTimeout  ? (uint32_t)c.oledTimeoutSec  : cfgOledTimeoutSec,
                       c.hasSleepTimeout ? (uint32_t)c.sleepTimeoutSec : cfgSleepTimeoutSec,
                       true);
-    applyPressDropFromSync(dsConfigPressDropX10(c));   // 3.7.25 (3.7.24: level); null/absent = default
-    applyInputFromSync(c);                              // 3.7.34: capacitive / digital (applied after the sync)
-    applyScreenRotFromSync(rotReported, c);             // 3.7.40: 0 / 180 (applied at once, redrawn by loop())
-    applyAmpGainFromSync(c);                            // 3.7.55: 20 / 13 dB (gain ceiling applied at once)
+    // 3.7.63: boardRev (when sent) overrides the derived keys in a copy.
+    DsConfig cb = c;
+    if (dsConfigApplyBoardRev(cb)) boardRevFromSync((BoardRev)cb.boardRev);
+    applyPressDropFromSync(dsConfigPressDropX10(cb));  // 3.7.25 (3.7.24: level); null/absent = default
+    applyInputFromSync(cb);                             // 3.7.34: capacitive / digital (applied after the sync); v45 -> digital
+    applyScreenRotFromSync(rotReported, cb);            // 3.7.40: 0 / 180 (applied at once, redrawn by loop())
+    applyAmpGainFromSync(cb);                           // 3.7.55: 20 / 13 dB (gain ceiling applied at once)
+    applyChargeSenseFromSync(cb);                       // 3.7.62: off at once; on from the next wake
   }
 
   // Prune safety: only a well-formed, successful response may remove local
@@ -2307,7 +2449,7 @@ static void startSelected() {
   const uint32_t free0 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
   bool started = playAudioFromFile(path.c_str(), m->resumePosSec);
   if (!started && trackFileExists(m->trackId)) {
-    // 3.7.48 (t_4d10d8d9): a tale downloaded by a sync would not start until
+    // 3.7.48: a tale downloaded by a sync would not start until
     // the light had slept. The file is there, so it is the audio side (the
     // I2S driver / decoder / decode task allocation after the sync's heap
     // churn): release it all, bring it up again, try once more. ev=play.
@@ -2494,6 +2636,15 @@ static void eraseWifiAndRestart() {
 static void armWakeSourcesAndSleep();
 // 3.7.33: which path is going to sleep (ev=sarm path); set right before the call.
 static uint8_t sSleepPath = SLP_NORMAL;
+// 3.7.61: console `sleep [s]` (sd_console.cpp, LOG_ENABLED builds; bench
+// check of the rail-off pin park on the real sleep path): loop() calls
+// goToSleep() at once; s > 0 replaces the planned timer wake. RAM only.
+static volatile bool sConsoleSleep = false;
+static uint32_t sConsoleSleepS = 0;
+void consoleRequestSleep(uint32_t s) {
+  sConsoleSleepS = s;
+  sConsoleSleep = true;
+}
 // 3.7.18: true while setup() re-arms after an early (RC drift guard) timer
 // wake -- labels that sleep "recheck" in the ev=sched record.
 static bool sleepIsRecheck = false;
@@ -2637,16 +2788,102 @@ static uint64_t planTimerWakeUs() {
 // with (GPIO5 physically can't be) -- it remains awake-only (held
 // during runtime via PIN_BACK_BTN's own polling in handleEncoder()),
 // same as before this fix, just no longer breaking the knob's wake.
-static void armKnobWake() {
+// 3.7.61: armed only if GPIO39 reads HIGH (idle) with the rail off. The
+// line's idle pull-up is either JP3/R10 to the always-on VCC (v3; v4.4 0R) or
+// only the J9 knob module, which sits on VCC_SW. Up to 3.7.60 the module kept
+// working in deep sleep because the sleeping firmware back-powered VCC_SW to
+// ~2.2 V through SD_CS/MOSI (bench v4.2, JP3 open); with those pins parked
+// (bus_park.h) VCC_SW sits at ~1.05 V, BTN reads LOW and an ALL_LOW ext1 wake
+// fired the instant the light slept (seen on the bench: wake cause EXT1 at
+// once). A line reading LOW now is never armed (the GPIO34 rule, 3.7.35):
+// such a board keeps touch + timer wake, not the knob.
+static bool armKnobWake() {
+  pinMode(PIN_KNOB_BTN, INPUT);
+  const uint32_t t0 = millis();
+  bool low = false;
+  while (millis() - t0 < KNOB_ARM_CHECK_MS && !low) {
+    low = digitalRead(PIN_KNOB_BTN) == LOW;
+    delay(1);
+  }
+  if (low) {
+    LOGLN("[sleep] knob wake NOT armed: GPIO39 reads LOW with the rail off (no always-on pull-up: JP3/R10 open?)");
+    return false;
+  }
   rtc_gpio_pullup_en((gpio_num_t)PIN_KNOB_BTN);
   rtc_gpio_pulldown_dis((gpio_num_t)PIN_KNOB_BTN);
   esp_err_t ext1Err = esp_sleep_enable_ext1_wakeup((1ULL << PIN_KNOB_BTN), ESP_EXT1_WAKEUP_ALL_LOW);
   if (ext1Err != ESP_OK) {
     LOGF("esp_sleep_enable_ext1_wakeup FAILED (err=%d) -- knob will NOT wake the device!\n", (int)ext1Err);
+    return false;
   }
+  return true;
 }
 
-// 3.7.57 (TalkieClockie 1.9.89 / t_5ee41c9f, ported): a RELEASE wake. The
+// ── 3.7.62: charge sense helpers (GPIO15 = USB present on soundapp v4.5+) ──
+static bool chgReadUsb(uint32_t ms, bool wantAll) {   // wantAll: every sample HIGH; else any sample HIGH
+  const uint32_t t0 = millis();
+  bool any = false, all = true;
+  do {
+    const bool h = digitalRead(CHARGE_SENSE_PIN) == HIGH;
+    any = any || h;
+    all = all && h;
+    delay(1);
+  } while (millis() - t0 < ms);
+  return wantAll ? all : any;
+}
+
+static void chgLog(uint8_t what, uint8_t detail) {
+  int32_t v[] = {(int32_t)gChg.state(), gChg.usb() ? 1 : 0, (int32_t)gChg.filteredMv(), (int32_t)rtcLastBattMv,
+                 (int32_t)rtcChgLayout, (int32_t)rtcChgFalseWakes,
+                 sChgDormant ? (int32_t)((millis() - sChgDormantSinceMs) / 1000) : -1};
+  remoteLogAdd(RL_CHG, what, detail, v, sizeof(v) / sizeof(*v));
+}
+
+// Sleep entry (after the input + knob wakes are armed): add the USB plug-in
+// wake (GPIO15 HIGH) when charge sense is active. The ESP32 has one ext0 pin
+// and one ext1 mask (one mode); see chgPlanWakeLayout(). Never arms a level
+// the line already reads: USB present now -> no USB wake, and *capTimer asks
+// the caller to cap the timer at CHG_USB_SLEEP_TIMER_S, so a sleep entered on
+// USB (only odd paths do that) re-checks within a minute. Returns a log word.
+static const char *chgArmUsbWake(uint8_t dinArm, bool knobArmed, bool *capTimer) {
+  rtcChgLayout = CHGW_NONE;
+  *capTimer = false;
+  if (!gChgActive || !tinDigital()) return "off";
+  pinMode(CHARGE_SENSE_PIN, INPUT);
+  const bool usbHigh = chgReadUsb(CHG_USB_SETTLE_MS, false);
+  const bool cap = rtcChgFalseWakes >= CHG_FALSE_WAKE_MAX;
+  const ChgWakeLayout lay = chgPlanWakeLayout(true, !usbHigh, cap, dinArm);
+  if (usbHigh) { *capTimer = true; return "NOT armed (USB present now; timer capped)"; }
+  if (lay == CHGW_NONE) return cap ? "NOT armed (false-wake cap)" : "NOT armed (the input's release wake owns ext0)";
+  rtc_gpio_pullup_dis((gpio_num_t)CHARGE_SENSE_PIN);    // R28 150k is the only pull: an internal
+  rtc_gpio_pulldown_dis((gpio_num_t)CHARGE_SENSE_PIN);  // pull-up would make 2.5 V of an absent USB
+  esp_err_t e0 = ESP_OK, e1 = ESP_OK;
+  if (lay == CHGW_SWAP) {
+    e1 = esp_sleep_enable_ext1_wakeup((1ULL << DIGITAL_INPUT_PIN) | (1ULL << CHARGE_SENSE_PIN), ESP_EXT1_WAKEUP_ANY_HIGH);
+    if (e1 == ESP_OK) {
+      if (knobArmed) e0 = esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_KNOB_BTN, 0);
+      else esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT0);
+    }
+    if (e1 != ESP_OK || e0 != ESP_OK) {   // back to the pre-3.7.62 layout
+      esp_sleep_enable_ext0_wakeup((gpio_num_t)DIGITAL_INPUT_PIN, kDinActiveHigh ? 1 : 0);
+      if (knobArmed) esp_sleep_enable_ext1_wakeup((1ULL << PIN_KNOB_BTN), ESP_EXT1_WAKEUP_ALL_LOW);
+      else esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+      LOGF("[chg] USB wake arm FAILED (ext1 %d, ext0 %d) -- input/knob wakes restored, no USB wake\n", (int)e1, (int)e0);
+      return "NOT armed (error)";
+    }
+  } else {
+    e0 = esp_sleep_enable_ext0_wakeup((gpio_num_t)CHARGE_SENSE_PIN, 1);
+    if (e0 != ESP_OK) {
+      esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT0);
+      LOGF("[chg] USB wake arm FAILED (ext0 %d) -- no USB wake\n", (int)e0);
+      return "NOT armed (error)";
+    }
+  }
+  rtcChgLayout = (uint8_t)lay;
+  return lay == CHGW_SWAP ? "armed (ext1 GPIO34|GPIO15 HIGH, knob on ext0)" : "armed (ext0 GPIO15 HIGH)";
+}
+
+// 3.7.57 (TalkieClockie 1.9.89, ported): a RELEASE wake. The
 // previous sleep read GPIO34 pressed at its entry (a finger still on the
 // TTP223, or a blip at the rail cut), so it armed ext0 on the release
 // (tinArmSleepWakeDigital()); the line now reads released. Nothing for the
@@ -2666,10 +2903,12 @@ static void armKnobWake() {
   gpio_deep_sleep_hold_en();
   const uint32_t secs = dinResumeSleepSecs(rtcSleepUntilS, (int64_t)time(nullptr));
   const DinArmResult r = tinArmSleepWakeDigital(false, SLP_INPUT_RELEASE, /*afterRailCut=*/false);
-  armKnobWake();
-  esp_sleep_enable_timer_wakeup((uint64_t)secs * 1000000ULL);
-  Serial.printf("[sleep] release wake #%u: GPIO34 released -> back to sleep, timer %lus (plan kept), touch wake: %s\n",
-                (unsigned)tinReleaseWakeCount(), (unsigned long)secs, tinDigitalWakeDesc(r.arm));
+  const bool knobOk = armKnobWake();
+  bool capT = false;
+  const char *usbDesc = chgArmUsbWake((uint8_t)r.arm, knobOk, &capT);   // 3.7.62
+  esp_sleep_enable_timer_wakeup((uint64_t)(capT && secs > CHG_USB_SLEEP_TIMER_S ? CHG_USB_SLEEP_TIMER_S : secs) * 1000000ULL);
+  Serial.printf("[sleep] release wake #%u: GPIO34 released -> back to sleep, timer %lus (plan kept), touch wake: %s, USB wake: %s\n",
+                (unsigned)tinReleaseWakeCount(), (unsigned long)secs, tinDigitalWakeDesc(r.arm), usbDesc);
   Serial.flush();
   crashStage(CS_TOUCH_ARM);
   esp_deep_sleep_start();
@@ -2725,9 +2964,11 @@ static void armWakeSourcesAndSleep() {
   // first (PCB v4.3 mute network).
   railOff();
 
-  // Classic ESP32's WS2812 data line, like the old S3 board, has no power
-  // gate of its own (hardwired to the always-on 3V3 rail). Blank + hold low
-  // through deep sleep so it can't latch a random pixel from a floating pin.
+  // Blank + hold the WS2812 data line LOW through deep sleep so it can't
+  // latch a random pixel from a floating pin. 3.7.61: the strip's supply is
+  // VBAT_SW (switched, J5 -- the old comment here said always-on 3V3); the
+  // line was already driven LOW by railOff()'s pin park (bus_park.h) before
+  // the rail went off, never HIGH into the unpowered strip.
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
   gpio_hold_en((gpio_num_t)LED_PIN);
@@ -2747,13 +2988,18 @@ static void armWakeSourcesAndSleep() {
   const bool railWasOn = railIsOn();
   if (railWasOn) railOff();
   const char *wakeDesc = "touch pad";
+  uint8_t dinArm = DIN_ARM_NONE;   // 3.7.62: what the digital input armed (the USB wake fits around it)
   if (!tinPlanSleepWake(tinCfg(), false).touchPad) {
     // 3.7.34: digital -- ext0 on GPIO34 at the active level; touch-pad wake
     // stays off (ESP32: ext0 can't be combined with it). 3.7.35: never at the
     // level the line reads now (rail off). 3.7.57: still pressed after the
     // bounded release wait -> wake on the RELEASE (then straight back to
     // sleep, press armed) instead of no input wake at all. ev=tinput sleep.
-    wakeDesc = tinDigitalWakeDesc(tinArmSleepWakeDigital(!padReleased, sSleepPath).arm);
+    {
+      const DinArmResult dr = tinArmSleepWakeDigital(!padReleased, sSleepPath);
+      dinArm = (uint8_t)dr.arm;
+      wakeDesc = tinDigitalWakeDesc(dr.arm);
+    }
   } else {
   touchSenseArmSleepWake(true, !padReleased);
   {
@@ -2769,16 +3015,22 @@ static void armWakeSourcesAndSleep() {
   }
   }   // 3.7.34: capacitive
 
-  armKnobWake();   // 3.7.57: split out (same calls; the release-wake path uses it too)
+  const bool knobArmed = armKnobWake();   // 3.7.57: split out; 3.7.61: only if GPIO39 reads idle
+  bool chgCapTimer = false;
+  const char *usbDesc = chgArmUsbWake(dinArm, knobArmed, &chgCapTimer);   // 3.7.62: USB plug-in wake
 
   // 3.7.18: once a day at DAILY_SYNC_HOUR:MINUTE local (was every hour,
   // WAKE_POLL_US) -- see planTimerWakeUs() / daily_schedule.h.
-  const uint64_t timerUs = planTimerWakeUs();
+  uint64_t timerUs = sConsoleSleepS ? (uint64_t)sConsoleSleepS * 1000000ULL   // 3.7.61: console `sleep <s>`
+                                    : planTimerWakeUs();
+  if (chgCapTimer && timerUs > (uint64_t)CHG_USB_SLEEP_TIMER_S * 1000000ULL)   // 3.7.62: asleep ON USB: re-check soon
+    timerUs = (uint64_t)CHG_USB_SLEEP_TIMER_S * 1000000ULL;
   esp_sleep_enable_timer_wakeup(timerUs);
   // 3.7.57: one line on EVERY sleep, whatever LOG_ENABLED says -- the last
   // thing a serial monitor shows before the silence of deep sleep.
-  Serial.printf("[sleep] path %u: timer %llus, touch wake: %s\n", (unsigned)sSleepPath,
-                (unsigned long long)(timerUs / 1000000ULL), wakeDesc);
+  Serial.printf("[sleep] path %u: timer %llus, touch wake: %s, knob wake: %s, USB wake: %s\n", (unsigned)sSleepPath,
+                (unsigned long long)(timerUs / 1000000ULL), wakeDesc, knobArmed ? "armed" : "NOT armed (GPIO39 low)",
+                usbDesc);
   Serial.flush();
   crashStage(CS_TOUCH_ARM);   // last breadcrumb before sleeping (a reset after this = during sleep entry)
   esp_deep_sleep_start();
@@ -2809,6 +3061,10 @@ static void abortIfBatteryLow() {
   LOGF("[batt] VBAT=%lu mV (low=%d critical=%d)\n",
        (unsigned long)mv, BATTERY_LOW_MV, BATTERY_CRITICAL_MV);
   if (mv >= BATTERY_LOW_MV) return;  // healthy -- proceed with normal boot/wake
+  if (chgKeepAwake()) {   // 3.7.62: on USB the light runs from the charger; a low cell is just charging
+    LOGLN("[batt] low, but USB is present (charging) -- no low-battery sleep");
+    return;
+  }
 
   if (mv >= BATTERY_CRITICAL_MV) {
     LOGLN("[batt] LOW -- red flash, back to sleep");
@@ -2832,6 +3088,10 @@ static void abortIfBatteryLow() {
 //  Input handling
 // ══════════════════════════════════════════════════════════════════════════
 static void cycleLamp() {
+  if (sChgDormant) {   // 3.7.62: a tap while dormant = the touch wake's lamp step (from the hidden level)
+    sChgDormant = false;
+    LOGLN("[chg] touch while idle on USB -> awake (lamp step)");
+  }
   lampIdx++;
   if (lampIdx >= LAMP_LEVELS) lampIdx = -1;
   // Gradual crossfade between lamp levels (including to/from off) --
@@ -2856,6 +3116,9 @@ static void cycleLamp() {
   // it: applyLeds() re-applies brightness, which re-renders the mode
   // immediately and would cut the fade short.
   ledFadeTo(lampIdx >= 0 ? lampColor() : 0, LED_FADE_MS);
+  // 3.7.62: the crossfade lands on the plain level / black; the charging
+  // pulse (or amber / green) takes over from there (chgTick()).
+  if (chgIndicating()) sChgReapplyAtMs = (millis() + LED_FADE_MS + 20) | 1;
 }
 
 // The completed hold-to-sync (TOUCH_SYNC_HOLD_MS of continuous touch).
@@ -3157,6 +3420,7 @@ static void setupServiceTouch() {
 // OLED bring-up (I2C + panel init; the panel comes up ON and blank).
 // 3.7.31: its own function -- a silent sync skips it, and input during the
 // sync runs it afterwards.
+static bool sOledFound = false;   // 3.7.61: bring-up result ([boot] timeline line)
 static void bringUpOled() {
   static bool up = false;   // 3.7.32: once per boot (the 02:00 sync's wake path may ask again)
   if (up) return;
@@ -3183,6 +3447,10 @@ static void bringUpOled() {
   touchSenseNoteStateChange(TSTEP_OLED_ON);
   setupOled(oledCfg);
   if (oledIsOn()) touchSenseNoteStateChange(TSTEP_OLED_ON);   // 3.7.26 (F1): setupOled() turns the panel on
+  // 3.7.61: one line, so a bench log shows the OLED came up after the boot
+  // released the deep-sleep pin isolation (railParkReleaseHolds()).
+  sOledFound = oledIsOn();
+  LOGF("[oled] %s\n", sOledFound ? "ready (0x3C answered)" : "NOT FOUND at 0x3C");
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -3328,7 +3596,7 @@ static void silentMonitorTask(void *) {
 // ══════════════════════════════════════════════════════════════════════════
 //  3.7.46: the activation session of an unactivated light (activation_flow.h)
 // ══════════════════════════════════════════════════════════════════════════
-// 3.7.48 (t_4d10d8d9): everything here runs in the loop task. The join and
+// 3.7.48: everything here runs in the loop task. The join and
 // each poll go through the same request code as every sync -- the 3.7.46
 // worker task's requests never reached the server from a real light. A join
 // or poll blocks loop() while it runs (a poll: one TLS handshake, ~1-2 s);
@@ -3662,7 +3930,7 @@ static void actSessionTick() {
   actExec(gAct.tick(millis()));
 }
 
-static void runBackgroundSync(bool silent) {
+static bool runBackgroundSync(bool silent) {   // 3.7.62: true = woke by input, false = no input, stayed awake on USB
   sSilentT0 = millis();
   sSilentIn.begin();
   gSyncAbort.begin(true);   // 3.7.32: this sync may be aborted by input
@@ -3848,9 +4116,28 @@ static void runBackgroundSync(bool silent) {
     // 3.7.33: also a latched touch that wasn't confirmed (phantom): the lamp
     // stays as it was -- a background sync never lights it by itself.
     sSleepPath = o.touchPhantom ? SLP_PHANTOM : silent ? SLP_SILENT_SYNC : SLP_FULL_SYNC;
-    goToSleep();   // never returns; strip, OLED and lamp untouched (silent)
+    if (!chgKeepAwake()) goToSleep();   // never returns; strip, OLED and lamp untouched (silent)
+    // 3.7.62: USB present (charge sense): no deep sleep -- back to the idle-on-USB
+    // state ("dormant": lamp hidden, screen off, charge LEDs), like the wake
+    // path below minus the lamp step and the home screen.
+    LOGF("[chg] %s sync done, no input -- USB present: staying awake (charging indication)\n", silent ? "silent" : "02:00");
+    touchSenseKeepAwakeBase(false);
+    silentSync = false;
+    ledSetSilent(false);
+    if (WiFi.getMode() != WIFI_OFF) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
+    bringUpOled();   // no-op if it is up
+    screenOff();
+    crashStage(CS_AUDIO);
+    setupAudio();
+    if (!sChgDormant) { sChgDormant = true; sChgDormantSinceMs = millis(); chgLog(CHGL_AWAKE, 2); }
+    sChgPlanValid = false;
+    sChgDormantInputMs = lastInputMs;
+    applyLeds();
+    ledTick();
+    return false;
   }
   touchSenseKeepAwakeBase(false);   // a normal wake from here on
+  sChgDormant = false;   // 3.7.62: input -> a normal wake (lamp shown again)
 
   // ── A normal wake caused by the input ──────────────────────────────────
   // Touch -> the touch-wake action (one lamp step, screen off); knob -> the
@@ -3892,6 +4179,160 @@ static void runBackgroundSync(bool silent) {
   if (o.swallowKnob) knobGate.arm();
   LOGF("Wake: input during the %s sync -> lamp step %d (level %d), home screen %d\n", silent ? "silent" : "02:00",
        o.lampStep ? 1 : 0, lampIdx, o.homeScreen ? 1 : 0);
+  return true;
+}
+
+// What a timer wake at `now` should do with the plan the last sleep armed
+// (rtcWakeTarget / rtcWakeKind). Used by setup()'s timer wake and, 3.7.62, by
+// the awake-on-USB schedule in loop().
+static TimerWakeAct timerWakeActNow(time_t now, uint32_t *remainS) {
+  SyncPlanCfg scfg = {};
+  scfg.daily.hour = DAILY_SYNC_HOUR;           scfg.daily.minute = DAILY_SYNC_MINUTE;
+  scfg.daily.minLeadS = DAILY_SYNC_MIN_LEAD_S; scfg.daily.windowS = DAILY_SYNC_RECHECK_WINDOW_S;
+  scfg.spacingS = HOURLY_SYNC_SPACING_S;
+  return classifyTimerWake(now, (time_t)rtcWakeTarget, (SyncKind)rtcWakeKind, (time_t)rtcSyncTryTs, scfg, remainS);
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  3.7.62: charge sense -- boot, per-loop tick, awake-on-USB ("dormant")
+// ══════════════════════════════════════════════════════════════════════════
+// Boot (right after tinLoadBootCfg(), before tinBegin()): the admin setting
+// (NVS "chgs"), the input mode (never while GPIO15 is the capacitive pad), the
+// divider self-test (a v3 board's open touch wire follows the internal pulls;
+// the v4.5 divider + 100 nF does not), then the USB level now.
+static void chgBootInit(bool usbWake) {
+  prefs.begin("tl", true);
+  gChgCfg = prefs.getUChar("chgs", 0) == 1;
+  prefs.end();
+  gChgActive = false;
+  if (!gChgCfg) return;
+  if (!tinDigital()) {
+    LOGLN("[chg] chargeSense is on, but touchInput is capacitive: GPIO15 is the touch pad -> charge sense OFF");
+    chgLog(CHGL_OFF, 0);
+    return;
+  }
+  gpio_hold_dis((gpio_num_t)CHARGE_SENSE_PIN);
+  rtc_gpio_deinit((gpio_num_t)CHARGE_SENSE_PIN);   // the USB wake left it on the RTC mux
+  pinMode(CHARGE_SENSE_PIN, INPUT_PULLDOWN);
+  delayMicroseconds(500);
+  const bool pd = digitalRead(CHARGE_SENSE_PIN) == HIGH;
+  pinMode(CHARGE_SENSE_PIN, INPUT_PULLUP);
+  delayMicroseconds(500);
+  const bool pu = digitalRead(CHARGE_SENSE_PIN) == HIGH;
+  pinMode(CHARGE_SENSE_PIN, INPUT);   // no pull from here on: R28 150k is the only one
+  if (!chgDividerPresent(pd, pu)) {
+    LOGF("[chg] chargeSense is on, but GPIO15 follows the internal pulls (%d/%d): no USB divider (not a v4.5+ board?) "
+         "-> charge sense OFF\n", pd ? 1 : 0, pu ? 1 : 0);
+    chgLog(CHGL_OFF, 1);
+    return;
+  }
+  gChgActive = true;
+  // every sample HIGH = present; 30 ms after a plug-in wake, 5 ms otherwise
+  // (a touch wake's lamp latency; loop() debounces from here on anyway)
+  const bool usb = chgReadUsb(usbWake ? CHG_USB_SETTLE_MS : 5, true);
+  gChg.begin(ChargeCfg(), usb, millis());
+  LOGF("[chg] charge sense ON (GPIO15): USB %s%s\n", usb ? "present" : "absent", usbWake ? " (woke on the plug-in)" : "");
+  chgLog(CHGL_BOOT, usbWake ? 1 : 0);
+}
+
+static void chgDormantEnter(const char *why, uint8_t detail) {
+  LOGF("[chg] %s, USB present (%s): staying awake for the charging indication, no deep sleep\n", why,
+       chargeStateName(gChg.state()));
+  if (gAct.active()) {   // as goToSleep()
+    actStatsEnd(ACTLE_SLEEP);
+    actExec(gAct.stop());
+  }
+  catalogCommit();
+  if (WiFi.getMode() != WIFI_OFF) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
+  ledFinishFade();
+  screenOff();
+  sChgDormant = true;
+  sChgDormantSinceMs = millis();
+  sChgDormantInputMs = lastInputMs;
+  sChgPlanValid = false;   // re-planned from now, like a fresh sleep entry
+  chgLog(CHGL_AWAKE, detail);
+  applyLeds();
+}
+
+// Background syncs while dormant: the plan a deep sleep would have armed
+// (planTimerWakeUs(): hourly silent + 02:00, logged as ev=sched), its target
+// checked with the timer wake's own rule, then the same runBackgroundSync().
+static void chgDormantSyncTick() {
+  const uint32_t now = millis();
+  if (!sChgPlanValid) {
+    const uint64_t us = planTimerWakeUs();
+    sleepIsRecheck = false;
+    sChgPlanLenMs = (uint32_t)(us / 1000ULL);
+    sChgPlanAtMs = now;
+    sChgPlanValid = true;
+    LOGF("[chg] awake on USB: next background-sync check in %lu s\n", (unsigned long)(sChgPlanLenMs / 1000));
+    return;
+  }
+  if ((uint32_t)(now - sChgPlanAtMs) < sChgPlanLenMs) return;
+  sChgPlanValid = false;
+  const time_t t = time(nullptr);
+  uint32_t remainS = 0;
+  const TimerWakeAct act = timerWakeActNow(t, &remainS);
+  if (act == TWAKE_RECHECK) {
+    LOGF("[chg] sync check %lu s before the planned %s sync -- re-planning\n", (unsigned long)remainS,
+         rtcWakeKind == SYNC_KIND_SILENT ? "hourly" : "daily");
+    sleepIsRecheck = true;   // as setup()'s early timer wake
+    const uint64_t us = planTimerWakeUs();
+    sleepIsRecheck = false;
+    sChgPlanLenMs = (uint32_t)(us / 1000ULL);
+    sChgPlanAtMs = millis();
+    sChgPlanValid = true;
+    return;
+  }
+  if (act == TWAKE_SKIP) {
+    LOGF("[chg] hourly slot, but the last sync ended %ld s ago -- skipped\n", (long)(t - (time_t)rtcSyncTryTs));
+    int32_t v[] = {-1, 0, 0, 0, 0, 0, 0, 0, 0};
+    remoteLogAdd(RL_SSYNC, SSYNC_SKIP_SPACING, 0, v, sizeof(v) / sizeof(*v));
+    return;   // re-planned on the next tick
+  }
+  bool woke;
+  if (act == TWAKE_SILENT_SYNC) {
+    const uint32_t mv = readBatteryMv();
+    rtcLastBattMv = (uint16_t)(mv > 0xFFFF ? 0xFFFF : mv);
+    LOGF("[chg] hourly silent content sync (awake on USB), battery %lu mV\n", (unsigned long)mv);
+    silentSync = true;
+    ledSetSilent(true);
+    woke = runBackgroundSync(true);
+  } else {
+    LOGLN("[chg] daily sync (awake on USB)");
+    screenOff();
+    woke = runBackgroundSync(false);
+  }
+  if (woke) lastInputMs = millis();   // input during the sync: a normal wake (sChgDormant already cleared)
+  else sChgDormantInputMs = lastInputMs;
+}
+
+// Every loop(): GPIO15 (debounced) + VBAT every CHG_VBAT_SAMPLE_MS while USB is in.
+static void chgTick() {
+  if (!gChgActive) return;
+  if (!tinDigital()) { chgDeactivate("touchInput is capacitive now (GPIO15 = touch pad)", 0); return; }
+  const uint32_t now = millis();
+  static uint32_t lastVbatMs = 0;
+  bool changed = false;
+  if (gChg.feedUsb(digitalRead(CHARGE_SENSE_PIN) == HIGH, now)) {
+    changed = true;
+    lastVbatMs = 0;
+    LOGF("[chg] USB %s\n", gChg.usb() ? "plugged in -- charging" : "unplugged -- on battery");
+    chgLog(CHGL_USB, gChg.usb() ? 1 : 0);
+  }
+  if (gChg.usb() && (lastVbatMs == 0 || now - lastVbatMs >= CHG_VBAT_SAMPLE_MS)) {
+    lastVbatMs = now | 1;
+    const uint32_t mv = readBatteryMv();
+    rtcLastBattMv = (uint16_t)(mv > 0xFFFF ? 0xFFFF : mv);
+    if (gChg.feedVbat((uint16_t)(mv > 0xFFFF ? 0xFFFF : mv), now)) {
+      changed = true;
+      LOGF("[chg] %s (VBAT %u mV filtered)\n", gChg.state() == CHG_CHARGED ? "CHARGED" : "charging again",
+           (unsigned)gChg.filteredMv());
+      chgLog(CHGL_STATE, (uint8_t)gChg.state());
+    }
+  }
+  if (sChgReapplyAtMs && (int32_t)(now - sChgReapplyAtMs) >= 0) { sChgReapplyAtMs = 0; changed = true; }
+  if (changed && appState != PLAYING) applyLeds();   // playback: its own effect wins; applied when it stops
 }
 
 void setup() {
@@ -3916,8 +4357,26 @@ void setup() {
   // 3.1 s -> brownout reset loop). railSoftOn() now holds the detector off for
   // its own ramp + settle, whenever it runs.
   brownoutHoldFor(BROWNOUT_BOOT_GRACE_MS);
-
+  // 3.7.61: the previous sleep isolated + held the RTC-capable switched-rail
+  // pins (SCL, SD_CLK, LCK; bus_park.h) -- release them before anything uses
+  // them (the hold also survives esp_restart()).
+  railParkReleaseHolds();
   esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
+  // 3.7.62: the sleep may have armed the charge-sense layout (knob on ext0,
+  // GPIO34 + GPIO15 on ext1, or GPIO15 on ext0; chgArmUsbWake()). Map the raw
+  // cause back to what the rest of setup() knows: ext0 = digital input, ext1 =
+  // knob; a USB plug-in wake continues as a timer-like boot (sChgUsbBoot).
+  const uint8_t chgLayoutArmed = rtcChgLayout;
+  bool chgUsbWake = false;
+  rtcChgLayout = CHGW_NONE;
+  if (chgLayoutArmed != CHGW_NONE) {
+    const ChgWakeKind k = chgClassifyWake(chgLayoutArmed, (int)wakeCause,
+                                          wakeCause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0,
+                                          DIGITAL_INPUT_PIN, CHARGE_SENSE_PIN);
+    if (k == CHGWK_KNOB) wakeCause = ESP_SLEEP_WAKEUP_EXT1;
+    else if (k == CHGWK_DIN) wakeCause = ESP_SLEEP_WAKEUP_EXT0;
+    else if (k == CHGWK_USB) { wakeCause = ESP_SLEEP_WAKEUP_TIMER; chgUsbWake = true; }
+  }
   // Touch registers as the sleeping touch FSM left them (last measurement,
   // armed threshold) -- must be read before the first touchRead() of the
   // boot re-initialises the peripheral. Logged by touchSenseBegin().
@@ -4023,15 +4482,45 @@ void setup() {
   // 3.7.34: through touch_input (capacitive pad or the GPIO34 digital input;
   // the mode comes from NVS here, the SD card confirms it further down).
   tinLoadBootCfg(wakeCause);   // 3.7.39: no stored mode -> factory default (digital), see tinBootCfg()
-  // 3.7.57 (TalkieClockie 1.9.89 / t_5ee41c9f): the RELEASE wake. The previous
+  boardRevBootLoad();          // 3.7.63: before chgBootInit() / the amp-gain read (NVS "chgs" / "amp13" follow it)
+  // 3.7.62: charge sense (setting + digital input + divider self-test), USB now.
+  chgBootInit(chgUsbWake);
+  tinSetPadReserved(gChgActive);   // never touchRead() GPIO15 while it is the charge sense
+  // 3.7.62: with USB present nothing goes straight back to sleep: a wake that
+  // would (input release, unconfirmed touch, early / skipped timer slot)
+  // becomes the USB boot instead (awake on USB, charge LEDs, nothing else).
+  sChgUsbBoot = chgUsbWake && chgKeepAwake();
+  // 3.7.57 (TalkieClockie 1.9.89): the RELEASE wake. The previous
   // sleep read GPIO34 pressed at its entry, so it armed ext0 on the release; if
   // the line now reads released, re-arm the press wake and sleep out the
   // planned timer -- before the rail, LEDs, SD, audio, Wi-Fi and the lamp
   // logic. If it reads pressed again, this is a real press: tinBegin() below
   // classifies it wake_held and the normal wake path runs.
   // Logged as ev=tinput what=sleep detail=input_release, din_rel_wake = n.
-  if (tinReleaseWakeCheck(wakeCause)) releaseWakeSleep();   // never returns
+  if (tinReleaseWakeCheck(wakeCause)) {
+    if (!chgKeepAwake()) releaseWakeSleep();   // never returns
+    LOGLN("[chg] input release wake with USB present -- staying awake (USB boot)");
+    sChgUsbBoot = true;
+    wakeCause = ESP_SLEEP_WAKEUP_TIMER;   // no lamp step: the USB boot below
+  }
   TouchBegin touchStart = tinBegin(wakeCause);
+  if (chgUsbWake && !chgKeepAwake()) {   // 3.7.62
+    // Woke on GPIO15 HIGH but no USB now (a glitch / a bounce on unplugging):
+    // straight back to sleep; after CHG_FALSE_WAKE_MAX in a row the USB wake
+    // is no longer armed (chgArmUsbWake()) until any other wake -- no loop.
+    if (rtcChgFalseWakes < 255) rtcChgFalseWakes++;
+    LOGF("[chg] USB wake, but no USB now (#%u in a row) -- back to sleep\n", (unsigned)rtcChgFalseWakes);
+    chgLog(CHGL_FALSE_WAKE, rtcChgFalseWakes);
+    sSleepPath = SLP_FALSE_WAKE;
+    armWakeSourcesAndSleep();   // never returns
+  }
+  rtcChgFalseWakes = 0;
+  if (touchStart == TOUCH_BEGIN_FALSE_WAKE && chgKeepAwake()) {   // 3.7.62
+    LOGLN("[chg] false input wake with USB present -- staying awake (USB boot)");
+    sChgUsbBoot = true;
+    wakeCause = ESP_SLEEP_WAKEUP_TIMER;
+    touchStart = TOUCH_BEGIN_IDLE;
+  }
   if (touchStart == TOUCH_BEGIN_FALSE_WAKE) {
     if (tinDigital()) {
       LOGLN("Wake: the held digital input was released -- back to sleep (wake re-armed for the next press), lamp unchanged");
@@ -4059,23 +4548,24 @@ void setup() {
   // hourly slot is skipped when a sync ended < HOURLY_SYNC_SPACING_S ago,
   // or postponed while the cell is below HOURLY_SYNC_MIN_MV (read here,
   // before the rail; no red flash -- nobody asked the light for anything).
-  if (wakeCause == ESP_SLEEP_WAKEUP_TIMER) {
+  if (wakeCause == ESP_SLEEP_WAKEUP_TIMER && !sChgUsbBoot) {
     time_t now = time(nullptr);
-    SyncPlanCfg scfg = {};
-    scfg.daily.hour = DAILY_SYNC_HOUR;           scfg.daily.minute = DAILY_SYNC_MINUTE;
-    scfg.daily.minLeadS = DAILY_SYNC_MIN_LEAD_S; scfg.daily.windowS = DAILY_SYNC_RECHECK_WINDOW_S;
-    scfg.spacingS = HOURLY_SYNC_SPACING_S;
     uint32_t remainS = 0;
-    TimerWakeAct act = classifyTimerWake(now, (time_t)rtcWakeTarget, (SyncKind)rtcWakeKind, (time_t)rtcSyncTryTs,
-                                         scfg, &remainS);
-    if (act == TWAKE_RECHECK) {
+    TimerWakeAct act = timerWakeActNow(now, &remainS);   // 3.7.62: shared with the awake-on-USB schedule
+    // 3.7.62: USB present -> the slots that would sleep at once become the USB boot.
+    if ((act == TWAKE_RECHECK || act == TWAKE_SKIP) && chgKeepAwake()) {
+      LOGF("[chg] timer wake (%s, no sync now) with USB present -- staying awake (USB boot)\n",
+           act == TWAKE_RECHECK ? "early" : "skipped slot");
+      sChgUsbBoot = true;
+    }
+    if (act == TWAKE_RECHECK && !sChgUsbBoot) {
       LOGF("Wake: timer %lu s before the planned %s sync -- re-arming, no sync\n", (unsigned long)remainS,
            rtcWakeKind == SYNC_KIND_SILENT ? "hourly" : "daily");
       sleepIsRecheck = true;
       sSleepPath = SLP_RECHECK;
       armWakeSourcesAndSleep();   // never returns
     }
-    if (act == TWAKE_SKIP) {
+    if (act == TWAKE_SKIP && !sChgUsbBoot) {
       LOGF("Wake: hourly slot, but the last sync ended %ld s ago -- skipped\n", (long)(now - (time_t)rtcSyncTryTs));
       int32_t v[] = {-1, 0, 0, 0, 0, 0, 0, 0, 0};
       remoteLogAdd(RL_SSYNC, SSYNC_SKIP_SPACING, 0, v, sizeof(v) / sizeof(*v));
@@ -4085,7 +4575,7 @@ void setup() {
     if (act == TWAKE_SILENT_SYNC) {
       uint32_t mv = readBatteryMv();
       rtcLastBattMv = (uint16_t)(mv > 0xFFFF ? 0xFFFF : mv);
-      if (mv < HOURLY_SYNC_MIN_MV) {
+      if (mv < HOURLY_SYNC_MIN_MV && !chgKeepAwake()) {   // 3.7.62: on USB the sync runs anyway
         LOGF("Wake: hourly silent sync postponed -- battery %lu mV < %d (hourly syncs paused)\n",
              (unsigned long)mv, HOURLY_SYNC_MIN_MV);
         int32_t v[] = {-1, 0, 0, 0, 0, 0, 0, (int32_t)mv, 0};
@@ -4129,6 +4619,7 @@ void setup() {
   // for its own release-wait is seeded, before any other init.
   abortIfBatteryLow();
   if (remoteLogNewSession()) touchSenseLogBoot((int)esp_reset_reason(), (int)wakeCause, readBatteryMv(), bootCount);
+  if (remoteLogNewSession()) boardRevLog(0);   // 3.7.63: ev=brev
 
   gpio_deep_sleep_hold_dis();
   gpio_hold_dis((gpio_num_t)LED_PIN);
@@ -4177,8 +4668,19 @@ void setup() {
     touchInSetup = true;
     touchWakeFirstPending = true;
   } else {
-    if (lampIdx >= 0 && !silentSync) {
-      applyDeviceConfig(cfgBrightnessPct, cfgVolumePct, cfgOledTimeoutSec, cfgSleepTimeoutSec, false);
+    // VCC_SW HIGH now that the LED driver is constructed -- SD card and amp
+    // are unpowered on this board until this runs. 3.7.13: soft start (PWM
+    // ramp 0 -> 100 % over RAIL_ON_RAMP_MS, then plain HIGH) instead of
+    // snapping the rail's bulk capacitance onto the cell -- see constants.h.
+    // The brownout detector is held off for the ramp + RAIL_BROWNOUT_SETTLE_MS
+    // by railSoftOn() itself (3.7.22; up to 3.7.21 only the 3 s boot window
+    // covered it, which a slow boot outran).
+    // 3.7.61: BEFORE the lamp fade-in below (up to 3.7.60 the fade ran first,
+    // clocking WS2812 data -- HIGH pulses -- into the strip while VBAT_SW was
+    // still off: back-powering it through its DIN, bus_park.h).
+    applyDeviceConfig(cfgBrightnessPct, cfgVolumePct, cfgOledTimeoutSec, cfgSleepTimeoutSec, false);
+    railSoftOn();
+    if (lampIdx >= 0 && !silentSync && !sChgUsbBoot) {   // 3.7.62: a USB boot keeps the lamp hidden (dormant)
       // Gradual fade-in from black, matching the original TaleLight's own
       // wake-time lamp handling (applyLeds() + a blocking fade flush) --
       // ledFadeToBlocking() rather than the instant ledSetMode() applyLeds()
@@ -4190,19 +4692,8 @@ void setup() {
       ledFadeToBlocking(lampColor(), LED_FADE_MS);
       applyLeds();   // sync _mode/_color bookkeeping -- see cycleLamp()'s comment on the same pattern
       ledTick();
-    } else {
-      applyDeviceConfig(cfgBrightnessPct, cfgVolumePct, cfgOledTimeoutSec, cfgSleepTimeoutSec, false);
     }
-
-    // VCC_SW HIGH now that the LED driver is constructed -- SD card and amp
-    // are unpowered on this board until this runs. 3.7.13: soft start (PWM
-    // ramp 0 -> 100 % over RAIL_ON_RAMP_MS, then plain HIGH) instead of
-    // snapping the rail's bulk capacitance onto the cell -- see constants.h.
-    // The brownout detector is held off for the ramp + RAIL_BROWNOUT_SETTLE_MS
-    // by railSoftOn() itself (3.7.22; up to 3.7.21 only the 3 s boot window
-    // covered it, which a slow boot outran).
-    railSoftOn();
-    touchSenseNoteStateChange(TSTEP_RAIL_ON);   // 3.7.26 (F1)
+    touchSenseNoteStateChange(TSTEP_RAIL_ON);   // 3.7.26 (F1); 3.7.61: after the lamp fade-in too
     // 3.7.31: silent sync -- sample the pad from the rail-on on (the ring
     // holds 1.28 s until the input monitor starts draining it) and arm from
     // a steady window in the background, like a touch wake: the boot-phase
@@ -4322,6 +4813,20 @@ void setup() {
 
   switch (wakeCause) {
     case ESP_SLEEP_WAKEUP_TIMER: {
+      // 3.7.62: the USB plug-in wake (or a timer / input wake that found USB
+      // and would have slept at once): no sync, no screen, no lamp -- awake on
+      // USB ("dormant"), the LEDs show the charge state; loop() runs the
+      // background syncs on the sleep plan's schedule, input wakes it fully.
+      if (sChgUsbBoot) {
+        LOGLN("Wake: USB power (charge sense) -- awake while plugged in, charging indication");
+        screenOff();
+        crashStage(CS_AUDIO);
+        setupAudio();
+        sChgDormant = true;
+        sChgDormantSinceMs = millis();
+        chgLog(CHGL_AWAKE, 0);
+        break;
+      }
       // 3.7.31: the hourly silent content sync. Returns only when input
       // during it turned this into a normal wake (the rest of setup() then
       // runs as for that wake); otherwise it went back to sleep.
@@ -4392,7 +4897,7 @@ void setup() {
       // (nothing in NVS "tlact" yet: the first 3.7.45 boot of every light,
       // once). Up to 3.7.44 the activation state lived in RTC memory only, so
       // an unactivated light that rebooted into an update forgot it and
-      // showed the plain QR until some later sync (t_6d2ac9fa).
+      // showed the plain QR until some later sync.
       bool firstKeyBoot = postOtaBoot && actPostOtaBootSyncs(deviceAuthKeyStored(), deviceAuthPersisted());
       if (postOtaBoot && !firstKeyBoot) {
         LOGLN("Cold boot: post-OTA, skipping redundant sync");
@@ -4457,6 +4962,7 @@ void setup() {
   tinStartSampler();
   touchInSetup = false;
   lastInputMs = millis();
+  sChgDormantInputMs = lastInputMs;   // 3.7.62: setup itself is not input
   crashStage(CS_LOOP);
   if (wokeByTouch) {
     uint32_t readyMs = millis();
@@ -4475,8 +4981,9 @@ void setup() {
     for (uint8_t si = 0; si < bootSeq.n && n > 0 && n < (int)sizeof(tl); si++)
       n += snprintf(tl + n, sizeof(tl) - n, " %s=%lu", bootStepName(bootSeq.steps[si]),
                     (unsigned long)bootStepEndMs[bootSeq.steps[si]]);
-    LOGF("%s ready=%lu | SD %s (mount %lu ms, %u failed op(s) / %lu ms)\n", tl, (unsigned long)millis(),
-         sdFaultName(sdFault()), (unsigned long)sdMountMs(), (unsigned)sdGuardFailures(), (unsigned long)sdGuardFailMs());
+    LOGF("%s ready=%lu | SD %s (mount %lu ms, %u failed op(s) / %lu ms) | OLED %s\n", tl, (unsigned long)millis(),
+         sdFaultName(sdFault()), (unsigned long)sdMountMs(), (unsigned)sdGuardFailures(), (unsigned long)sdGuardFailMs(),
+         sOledFound ? "found" : "NOT FOUND");   // 3.7.61
   }
   LOGLN("Ready.");
 }
@@ -4505,7 +5012,9 @@ void loop() {
     if (tinApplyPending(&needRelease) && needRelease) { touchNeedRelease = true; touchHold.cancel(); }
   }
   if (sdConsolePoll()) lastInputMs = millis();
+  if (sConsoleSleep) goToSleep();   // 3.7.61: console `sleep [s]`; never returns
   updateEncoderButtons();
+  chgTick();     // 3.7.62: GPIO15 USB sense + VBAT -> charge state (LEDs)
   ledTick();
   ledTxPoll();   // 3.7.41: ev=ledtx
 
@@ -4592,7 +5101,29 @@ void loop() {
   // !touchWasDown so a wake/lamp-cycle that just turned the lamp off with
   // the finger still physically on the pad doesn't sleep out from under
   // that same touch and immediately wake back up on it.
+  // 3.7.62: dormant (idle on USB). Unplugged -> the deep sleep it skipped;
+  // any input / playback / screen -> a normal awake light again; otherwise
+  // only the background-sync schedule runs (the sleep checks below would
+  // re-enter dormant anyway).
+  if (sChgDormant) {
+    if (!chgKeepAwake()) {
+      LOGLN("[chg] USB gone while idle -- deep sleep (the normal timing)");
+      sChgDormant = false;
+      sSleepPath = SLP_NORMAL;
+      goToSleep();   // never returns
+    }
+    if (lastInputMs != sChgDormantInputMs || appState == PLAYING || oledIsOn() || touchWasDown) {
+      LOGF("[chg] input while idle on USB -> awake (after %lu s)\n", (unsigned long)((millis() - sChgDormantSinceMs) / 1000));
+      sChgDormant = false;
+      if (appState != PLAYING) applyLeds();   // the lamp as a knob wake restores it
+    } else {
+      chgDormantSyncTick();
+      return;
+    }
+  }
+
   if (lampIdx < 0 && !oledIsOn() && !touchWasDown && appState != PLAYING) {
+    if (chgKeepAwake()) { chgDormantEnter("lamp and screen off", 0); return; }   // 3.7.62
     goToSleep();
     return;   // unreachable -- goToSleep() never returns -- but keeps the
               // lampIdx>=0 branch below honest about only running when awake
@@ -4601,6 +5132,7 @@ void loop() {
   // Lit lamp: unchanged, full cfgSleepTimeoutSec of glow time after the
   // OLED goes dark.
   if (appState != PLAYING && idle > (unsigned long)cfgSleepTimeoutSec * 1000UL) {
+    if (chgKeepAwake()) { chgDormantEnter("sleep timeout", 1); return; }   // 3.7.62: lamp hidden as in deep sleep
     goToSleep();
   }
 }

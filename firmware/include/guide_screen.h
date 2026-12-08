@@ -1,5 +1,5 @@
 #pragma once
-// 3.7.48 (t_4d10d8d9, Zvika 2026-12-02): the guidance screen of a synced
+// 3.7.48 (Zvika 2026-12-02): the guidance screen of a synced
 // light with NO tales. Its home screen stays the light-page QR; a short
 // press (knob click or touch tap) shows exactly these six rows for
 // GUIDE_SCREEN_MS (activation_state.h), then the QR again:

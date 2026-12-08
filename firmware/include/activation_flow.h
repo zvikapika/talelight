@@ -1,5 +1,5 @@
 #pragma once
-// FW 3.7.46 (t_075cab07): the activation SESSION of an unactivated light --
+// FW 3.7.46: the activation SESSION of an unactivated light --
 // what a knob click / touch tap does, from the first screen to "Activated!".
 // Pure logic (no Arduino), native-tested in test/test_activation_flow;
 // main.cpp executes the returned actions (screens, Wi-Fi, the poll).
@@ -32,7 +32,7 @@
 // A background sync (hourly silent / 02:00) never starts a session: it only
 // refreshes the saved state + code with the screen dark (activation_state.h).
 //
-// FW 3.7.48 (t_4d10d8d9, Zvika 2026-12-02: the code was typed in the web app
+// FW 3.7.48 (Zvika 2026-12-02: the code was typed in the web app
 // but the light stayed on the activation screen): 3.7.46/3.7.47 joined and
 // polled from a separate FreeRTOS worker task. Not one activationState
 // request from a real light ever reached the server (Cloud Run has only the
@@ -44,7 +44,7 @@
 // started if none runs (any path that draws the view directly), Wi-Fi is
 // joined if it is down, and a poll goes out every ACT_POLL_MS.
 //
-// FW 3.7.50 (t_508d5500): "the activation TEXT view" above now means the
+// FW 3.7.50: "the activation TEXT view" above now means the
 // activation screen, whose default view is the QR; the code shows for 3 s
 // per knob press (activation_screen.h ActCodeView). The flow draws
 // AFA_DRAW_QR wherever it drew the text view; polling is unchanged (the

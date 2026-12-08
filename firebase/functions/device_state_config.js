@@ -6,12 +6,16 @@
 const { storedTouchPressDropPct, dropPctToLegacyLevel } = require('./touch_sensitivity');
 const { storedTouchInput } = require('./touch_input');
 const { storedScreenRotation } = require('./screen_rotation');
-const { storedAmpGainDb } = require('./amp_gain');
+const { storedBoardRev, boardRevDerived } = require('./board_rev');   // FW 3.7.63
 
 // defaults: { brightnessPct, volumePct, oledTimeoutSec, sleepTimeoutSec }
 function deviceStateConfig(cfg, defaults) {
   cfg = cfg || {};
   const ti = storedTouchInput(cfg);
+  // FW 3.7.63: the board revision decides amp gain + charge sense (+ digital
+  // touch on v4.5); the derived keys are sent for 3.7.55 - 3.7.62 too.
+  const rev = storedBoardRev(cfg);
+  const derived = boardRevDerived(rev);
   return {
     name:            cfg.name            || 'TaleLight',
     brightnessPct:   cfg.brightnessPct   == null ? defaults.brightnessPct   : cfg.brightnessPct,
@@ -27,13 +31,15 @@ function deviceStateConfig(cfg, defaults) {
     // is a number. Remove once no light runs 3.7.24.
     touchSensitivity: dropPctToLegacyLevel(storedTouchPressDropPct(cfg)),
     // FW 3.7.34: capacitive (GPIO15) / digital (GPIO34) input. See touch_input.js.
-    touchInput: ti.touchInput,
+    touchInput: derived.forcesDigitalTouch ? 'digital' : ti.touchInput,
     digitalActiveLevel: ti.digitalActiveLevel,
     digitalDebounceMs: ti.digitalDebounceMs,
     // FW 3.7.40: 0 | 180 (screen_rotation.js). Older firmware ignores it.
     screenRotation: storedScreenRotation(cfg),
-    // FW 3.7.55: amplifier gain 20 | 13 dB (amp_gain.js). Older firmware ignores it.
-    ampGainDb: storedAmpGainDb(cfg),
+    // FW 3.7.55: amplifier gain 20 | 13 dB -- 3.7.63: derived from boardRev. Older firmware ignores it.
+    ampGainDb: derived.ampGainDb,
+    chargeSense: derived.chargeSense,   // FW 3.7.62: v4.5 only -- 3.7.63: derived from boardRev
+    boardRev: rev,                      // FW 3.7.63: 'le43' (default) | 'v44' | 'v45' (board_rev.js)
   };
 }
 

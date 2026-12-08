@@ -1,0 +1,1 @@
+{"deviceId":"tlFixtureDevice0000000005","config":{"name":"Kids room","brightnessPct":40,"volumePct":50,"oledTimeoutSec":30,"sleepTimeoutSec":3600,"touchPressDropPct":null,"touchSensitivity":5,"touchInput":"digital","digitalActiveLevel":"high","digitalDebounceMs":30,"screenRotation":0,"ampGainDb":13,"chargeSense":true,"boardRev":"v45"},"tracks":[]}

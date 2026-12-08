@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Writes firmware/test/test_auth/vectors.h from the SERVER's own
 // device_auth.js, so the firmware's auth_canon.cpp is tested against exactly
-// what the functions verify (t_a2299c48). Run from anywhere:
+// what the functions verify. Run from anywhere:
 //   node firmware/scripts/gen_auth_vectors.js
 'use strict';
 const fs = require('fs');

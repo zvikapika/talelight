@@ -38,6 +38,10 @@ bool tinDigital();
 //   wake_tap -> WAKE_TAP.
 // Logs mode / level / raw state (Serial + ev=tinput what=boot).
 TouchBegin tinBegin(esp_sleep_wakeup_cause_t cause);
+// 3.7.62: GPIO15 is the charge sense (soundapp v4.5+, charge_state.h): in
+// digital mode tinBegin() then skips touchSenseBegin() (no touchRead() of
+// GPIO15, which would hand the pad to the touch peripheral). Call before tinBegin().
+void tinSetPadReserved(bool reserved);
 uint8_t    tinBootClass();                // DinBoot of this boot (0xFF capacitive)
 
 void tinStartSampler();

@@ -1,7 +1,7 @@
 'use strict';
 
 // TaleLight has exactly ONE hardware variant: the PCBV3 board (decision
-// 2026-11-29, t_52b400f7). Every TaleLight-nextgen firmware since 3.0.0 sends
+// 2026-11-29). Every TaleLight-nextgen firmware since 3.0.0 sends
 // hwId=PCBV3 on checkUpdate (firmware/include/constants.h HW_ID), and the
 // firmware store keeps its per-hwId shape (tale-light/firmware/PCBV3/<key>,
 // tale-light/config/activeFirmware/PCBV3, Storage firmware/PCBV3/<key>.bin)

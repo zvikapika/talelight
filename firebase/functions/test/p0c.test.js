@@ -1,6 +1,6 @@
 'use strict';
 // node --test test/p0c.test.js   (from firebase/functions)
-// t_f75ac6e8 (security P0c):
+// (security P0c):
 //  - allTracks: members of the light (any role) and admins only; any other
 //    signed-in account 403 (deviceIds are public);
 //  - syncPlayed: only a request signed by the light's bound key (as

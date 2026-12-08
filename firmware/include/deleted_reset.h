@@ -1,5 +1,5 @@
 #pragma once
-// FW 3.7.42 (t_79d49777): a light the admin DELETED resets itself to a new
+// FW 3.7.42: a light the admin DELETED resets itself to a new
 // device. Pure decision logic (no Arduino), native-tested in
 // test/test_deleted_reset.
 //

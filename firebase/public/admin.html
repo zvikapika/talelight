@@ -83,7 +83,7 @@
     .m-members { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .member { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 8px;
       background: rgba(255,255,255,0.05); border-radius: 6px; }
-    /* Sliders (t_c5d07b90). Fully custom-drawn so every engine puts the thumb
+    /* Sliders. Fully custom-drawn so every engine puts the thumb
        flush with the track's left end at min and its right end at max:
        no padding/border/background on the input (the generic .manage input
        rule above used to give it 8px padding + a box, and a native thumb on a
@@ -137,7 +137,7 @@
     .dev-actions button.on { background: rgba(244,201,122,0.14); border-color: rgba(244,201,122,0.55); color: #f4c97a; }
     .dev-pane { margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; }
     .dev-pane > .manage { margin-bottom: 0; }
-    /* Both panes are the same card with the same header (t_7f80094b) */
+    /* Both panes are the same card with the same header */
     .pane-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px;
       font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b0c4de; }
     .pane-title .pane-sub { font-weight: 400; text-transform: none; letter-spacing: 0; color: #7f93ad; font-size: 0.72rem; }
@@ -472,7 +472,7 @@ document.getElementById('auth-config-save').addEventListener('click', async () =
 });
 });
 
-// ─── Device auth (per-device signing keys, t_a2299c48) ──────────────────────
+// ─── Device auth (per-device signing keys) ──────────────────────
 const deviceNames = {};   // deviceId -> name, filled by loadDevices()
 const EMPTY = '<span class="empty">—</span>';
 
@@ -802,9 +802,20 @@ function renderManage(pane, d) {
   const rot = d.screenRotation === 180 ? 180 : 0;
   const rotByLabel = d.screenRotationBy === 'device' ? 'set on the light (track menu)'
                    : d.screenRotationBy === 'admin' ? 'stored' : 'not set: default (normal)';
-  // FW 3.7.55: amplifier gain 20 | 13 dB (adminDevices fills in the default 20).
-  const amp = d.ampGainDb === 13 ? 13 : 20;
-  const ampStoredLabel = d.ampGainStored ? 'stored' : 'not set: default (20 dB)';
+  // FW 3.7.63: ONE hardware setting, the board revision (adminDevices fills in
+  // the default le43). The light derives amp gain (20 / 13 dB + 7.3 dB digital)
+  // and charge sense from it; v4.5 also means the digital touch input.
+  const brev = ['le43', 'v44', 'v45'].includes(d.boardRev) ? d.boardRev : 'le43';
+  const brevStoredLabel = d.boardRevStored ? 'stored' : 'not set: default (up to v4.3)';
+  // 2026-12-09 (Zvika): the touch input choice is shown ONLY on a light that is
+  // still on the native touch pad (GPIO15); every other light is the digital
+  // module (GPIO34), no choice.
+  const showTouch = d.touchInput === 'capacitive';
+  const chgNames = { on_battery: 'on battery', charging: 'charging', charged: 'charged (full)' };
+  const chgReport = d.charge && d.charge.state
+    ? `last report: ${chgNames[d.charge.state] || d.charge.state}${d.charge.vbatMv ? ', VBAT ' + d.charge.vbatMv + ' mV' : ''}` +
+      (d.charge.at ? ` (${new Date(d.charge.at).toLocaleString()})` : '')
+    : 'no report yet';
   const sel = (v, opts) => opts.map(([val, label]) =>
     `<option value="${val}"${val === v ? ' selected' : ''}>${esc(label)}</option>`).join('');
   pane.innerHTML = `
@@ -850,15 +861,13 @@ function renderManage(pane, d) {
         knob while a tale is selected -&gt; <i>Rotate screen 180</i> (that change is sent here with the light's next sync; the last
         change wins).</span></div>
       <div class="mrow">
-        <b>Amplifier gain</b>
-        <select class="m-amp">${sel(String(amp), [['20', '20 dB (boards up to v4.3)'], ['13', '13 dB (v4.4+)']])}</select>
-        <span class="m-hint m-amp-stored">${esc(ampStoredLabel)}</span>
+        <b>Board revision</b>
+        <select class="m-brev">${sel(brev, [['le43', 'up to v4.3'], ['v44', 'v4.4'], ['v45', 'v4.5']])}</select>
+        <span class="m-hint m-brev-stored">${esc(brevStoredLabel)}</span>
+        ${brev === 'v45' ? `<span class="m-hint">${esc(chgReport)}</span>` : ''}
       </div>
-      <div class="mrow"><span class="m-hint">Set 13 dB for AudioApp 4.4 boards. The light then raises its digital volume by
-        7.3 dB, so it plays as loud as an older board at every volume step. Reaches the light at its next sync (the hourly
-        background sync, or a power cycle) and applies at once, no restart; needs firmware 3.7.55+. A light that has not
-        been activated yet gets it only after its first sync once activated.</span></div>
-      <div class="m-touch">
+      <div class="mrow"><span class="m-hint">Printed on the board: AudioApp 4.x.</span></div>
+      ${showTouch ? `<div class="m-touch">
       <div class="mrow">
         <b>Touch input</b>
         <select class="m-tin">${sel(tin.touchInput, [['capacitive', 'Native touch (GPIO15)'],
@@ -886,7 +895,7 @@ function renderManage(pane, d) {
       <div class="mrow"><span class="m-hint">Touch settings reach the light at its next sync (the hourly background
         sync, or a power cycle); the touch input needs firmware 3.7.34+. A light that has not been activated yet gets no
         settings: from firmware 3.7.39 it starts on the digital module.</span></div>
-      </div>
+      </div>` : ''}
       <div class="mrow"><b>Members</b> <span class="m-members"><span class="spinner"></span></span></div>
     </div>`;
 
@@ -894,7 +903,7 @@ function renderManage(pane, d) {
   // (step-snapped) value, i.e. exactly what Save sends.
   const briEl = pane.querySelector('.m-bri'), volEl = pane.querySelector('.m-vol');
   const oledEl = pane.querySelector('.m-oled'), sleepEl = pane.querySelector('.m-sleep');
-  const tsensEl = pane.querySelector('.m-tsens');
+  const tsensEl = pane.querySelector('.m-tsens');   // null unless the touch section is shown
   const readouts = [
     [briEl, '.m-bri-v', v => v + '%'],
     [volEl, '.m-vol-v', v => v + '%'],
@@ -910,6 +919,7 @@ function renderManage(pane, d) {
     }],
   ];
   for (const [el, q, fmt] of readouts) {
+    if (!el) continue;
     const upd = () => { pane.querySelector(q).textContent = fmt(Number(el.value)); setRangeFill(el); };
     el.addEventListener('input', upd);
     upd();
@@ -918,16 +928,17 @@ function renderManage(pane, d) {
   const tinEl = pane.querySelector('.m-tin');
   let tinLoaded = { ...tin };
   const showTin = () => {
+    if (!tinEl) return;
     const dig = tinEl.value === 'digital';
     pane.querySelector('.m-cap-only').style.display = dig ? 'none' : '';
     pane.querySelectorAll('.m-dig-only').forEach(el => { el.style.display = dig ? '' : 'none'; });
   };
-  tinEl.addEventListener('change', showTin);
+  if (tinEl) tinEl.addEventListener('change', showTin);
   showTin();
   const rotEl = pane.querySelector('.m-rot');
   let rotLoaded = rot;
-  const ampEl = pane.querySelector('.m-amp');
-  let ampLoaded = amp;
+  const brevEl = pane.querySelector('.m-brev');
+  let brevLoaded = brev;
 
   pane.querySelector('.m-save').addEventListener('click', async () => {
     const name = pane.querySelector('.m-name').value.trim();
@@ -936,18 +947,18 @@ function renderManage(pane, d) {
     const oledTimeoutSec = Number(oledEl.value);
     const sleepTimeoutSec = Number(sleepEl.value);
     // Physical value only when the slider was moved (keeps default / off-step values).
-    const touchPressDropPct = TouchSensUI.changedPct(tsensLoaded, Number(tsensEl.value));
+    const touchPressDropPct = tsensEl ? TouchSensUI.changedPct(tsensLoaded, Number(tsensEl.value)) : undefined;
     const body = { deviceId, name, brightnessPct, volumePct, oledTimeoutSec, sleepTimeoutSec };
     if (touchPressDropPct !== undefined) body.touchPressDropPct = touchPressDropPct;
     // FW 3.7.34: touch input -- only when it changed (3.7.39: the only touch-input field).
-    const tinNow = { touchInput: tinEl.value };
+    const tinNow = { touchInput: tinEl ? tinEl.value : tin.touchInput };
     if (tinNow.touchInput !== tinLoaded.touchInput) body.touchInput = tinNow.touchInput;
     // FW 3.7.40: screen rotation -- only when it changed.
     const rotNow = Number(rotEl.value);
     if (rotNow !== rotLoaded) body.screenRotation = rotNow;
-    // FW 3.7.55: amplifier gain -- only when it changed.
-    const ampNow = Number(ampEl.value);
-    if (ampNow !== ampLoaded) body.ampGainDb = ampNow;
+    // FW 3.7.63: board revision -- only when it changed (replaces ampGainDb / chargeSense).
+    const brevNow = brevEl.value;
+    if (brevNow !== brevLoaded) body.boardRev = brevNow;
     const btn = pane.querySelector('.m-save');
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
     try {
@@ -956,7 +967,7 @@ function renderManage(pane, d) {
         tsensLoaded = Number(tsensEl.value);
         pane.querySelector('.m-tsens-s').textContent = `stored: ${touchPressDropPct.toFixed(1)} %`;
       }
-      if (body.touchInput !== undefined) {
+      if (body.touchInput !== undefined && pane.querySelector('.m-tin-stored')) {
         d.touchInputStored = true;
         pane.querySelector('.m-tin-stored').textContent = 'stored';
       }
@@ -967,10 +978,16 @@ function renderManage(pane, d) {
         d.screenRotation = rotNow; d.screenRotationBy = 'admin';
         pane.querySelector('.m-rot-stored').textContent = 'stored';
       }
-      if (body.ampGainDb !== undefined) {
-        ampLoaded = ampNow;
-        d.ampGainDb = ampNow; d.ampGainStored = true;
-        pane.querySelector('.m-amp-stored').textContent = 'stored';
+      if (body.boardRev !== undefined) {
+        brevLoaded = brevNow;
+        d.boardRev = brevNow; d.boardRevStored = true;
+        pane.querySelector('.m-brev-stored').textContent = 'stored';
+        if (brevNow === 'v45' && d.touchInput === 'capacitive') {
+          // the server reset the touch input to digital (GPIO15 = USB sense on v4.5)
+          d.touchInput = 'digital';
+          const t = pane.querySelector('.m-touch');
+          if (t) t.remove();
+        }
       }
       toast('Saved');
     } catch (e) { toast(e.message); }
@@ -1014,14 +1031,14 @@ async function renderMembers(container, deviceId) {
   } catch (e) { container.textContent = e.message; }
 }
 
-// t_f8420342: a signed download URL (admins may fetch any light's), then a
+// a signed download URL (admins may fetch any light's), then a
 // plain link download (see tale-download.js).
 async function downloadAudio(deviceId, t) {
   const r = await taleDownloadTrack(() => currentUser.getIdToken(), deviceId, t.trackId, t.label);
   if (!r.ok) { toast('Download failed: ' + r.reason, 9000); return; }
 }
 
-// ─── Tale preview: ONE at a time, Play <-> Stop (t_7f80094b) ────────────────
+// ─── Tale preview: ONE at a time, Play <-> Stop ────────────────
 // The button of the tale that is playing reads "⏹ Stop"; pressing it stops.
 // Pressing Play on another tale stops the first (its button reverts exactly
 // as if stopped by hand) and starts the second. Natural end / load error
@@ -1050,7 +1067,7 @@ function toggleAdminPreview(deviceId, t) {
   const wasThis = adminPreview && adminPreview.key === key;
   stopAdminPreview();               // playing another one always stops the first
   if (wasThis) return;              // this button said Stop -- done
-  // t_f8420342: signed URL from the server (renewed if it expires while paused)
+  // signed URL from the server (renewed if it expires while paused)
   const player = taleAudioPlayer(() => currentUser.getIdToken(), deviceId, t.trackId);
   const audio = player.audio;
   const mine = () => adminPreview && adminPreview.player === player;   // ignore events of an old player
@@ -1062,7 +1079,7 @@ function toggleAdminPreview(deviceId, t) {
 }
 
 // A track node without metadata is a GHOST, not a tale: the server flags it
-// (adminTracks ghost:true). Since t_f8420342 no client response carries the
+// (adminTracks ghost:true). Since then no client response carries the
 // storage reference (fileUrl); hasAudio === false without ghost = a deleted
 // tale whose MP3 was erased.
 const isGhostTrack = t => !!t.ghost;
@@ -1112,7 +1129,7 @@ async function renderTracks(pane, deviceId) {
         return;
       }
       row.className = 'trk' + (t.deleted ? ' deleted' : '');
-      const erased = !!t.deleted && t.hasAudio === false;   // t_f8420342: Delete erased the MP3
+      const erased = !!t.deleted && t.hasAudio === false;   // Delete erased the MP3
       const idx = active.indexOf(t);
       const key = previewKey(deviceId, t.trackId);
       const playing = !!(adminPreview && adminPreview.key === key);

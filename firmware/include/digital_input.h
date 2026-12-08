@@ -131,7 +131,7 @@ const char *dinBootName(uint8_t b);
 //               level would wake the light at once, every time = a wake loop
 //               (3.7.35). 3.7.35-3.7.56 then armed NO GPIO34 wake for that
 //               sleep: the light stayed deaf to the input until the knob or
-//               the next timer wake (TalkieClockie t_5ee41c9f, same rule).
+//               the next timer wake (TalkieClockie, same rule).
 //               3.7.57: it arms ext0 at the INACTIVE level instead = wake on
 //               the RELEASE (arm = DIN_ARM_RELEASE). That wake goes straight
 //               back to sleep with the press wake armed (dinIsReleaseWake(),
