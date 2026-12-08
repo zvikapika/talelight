@@ -461,7 +461,7 @@ static void buttonTest(uint8_t pin, bool internalPullup, const char *what, const
   else report(ST_FAIL, "GPIO%u: %s in 20 s", pin, d.presses ? "pressed, never released" : "no press seen");
 }
 
-void tKnobBtn() { buttonTest(PIN_KNOB_BTN, false, "the KNOB button", "no pull-up: v4.2+ bridge JP3 BTN39 UP"); }
+void tKnobBtn() { buttonTest(PIN_KNOB_BTN, false, "the KNOB button", knobPullHint(gSet.board)); }
 
 static bool backConfirmAbsent() { return gSet.board == REV_V3; }
 void tBackBtn() {
@@ -492,6 +492,11 @@ static void touchStats(uint32_t ms, float *mean, float *sd, uint32_t *mn) {
 }
 
 void tTouch() {
+  // 1.3.0: v4.5 has no touch pad: GPIO15 is the USB sense (R27/R28/C17).
+  if (!revHasTouchPad(gSet.board)) {
+    report(ST_SKIP, "board %s: GPIO15 = USB sense; touch = TTP223 (din)", boardName(gSet.board));
+    return;
+  }
   railOn(false);   // the product touches with the rail on: same pad loading
   con("  >> Hands OFF the touch pad: measuring in 2 s\n");
   delay(2000);
@@ -535,8 +540,9 @@ void tDin() {
     delay(2);
   }
   con("  GPIO34 idle: %s (%d/100 high)\n", highs == 0 ? "LOW" : highs == 100 ? "HIGH" : "MIXED", highs);
-  if (highs == 100) con("     HIGH at idle = 'pressed': module missing (R9/JP1 pull-up) or someone touching\n");
+  if (highs == 100) con("     HIGH at idle = 'pressed': module missing with a pull-up, or someone touching\n");
   if (highs > 0 && highs < 100) con("     MIXED: floating input (no module and no pull) or noisy\n");
+  if (highs > 0) con("     pulls on board %s: %s\n", boardName(gSet.board), dinPullHint(gSet.board));
   con("  >> Tap the sensor 3 times (Enter = skip)\n");
   Debouncer d;
   d.begin(true, 30, digitalRead(PIN_DIGITAL_IN), millis());

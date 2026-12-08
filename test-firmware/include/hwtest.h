@@ -10,8 +10,7 @@
 
 // ── Profiles + settings (NVS namespace "hwtest") ───────────────────────────
 enum Profile : uint8_t { PROF_TALELIGHT = 0, PROF_TALKIECLOCKIE = 1 };
-// Board revisions, oldest first (affects expectations only, never pins).
-enum BoardRev : uint8_t { REV_V3 = 0, REV_V4, REV_V41, REV_V42, REV_V43, REV_V44, REV_COUNT };
+// BoardRev (v3 .. v4.5) lives in hwtest_logic.h since 1.3.0 (host-tested rules).
 
 struct Settings {
   uint8_t profile;     // Profile
@@ -116,6 +115,13 @@ void ledsOff();
 // ── Test entry points ───────────────────────────────────────────────────────
 void tChip();
 void tBattery();
+void tUsb();
+// 1.3.0: the `usb` cell-only check keeps its result in NVS ("usbres") until
+// it was reported: replugging USB and reopening a serial monitor resets the
+// board (DTR/RTS), which reloads RTC memory. Called from setup().
+void usbFinishPending(uint8_t usbTestIdx);
+// 1.3.0: GPIO15 (ADC2_CH3) in mV, pin left INPUT with no pull; -1 = ADC2 busy.
+int readGpio15Mv();
 void tRail();
 void tI2c();
 void tXtal();

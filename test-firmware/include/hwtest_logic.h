@@ -4,6 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Board revisions, oldest first (affects expectations only, never pins).
+// 1.3.0: moved here from hwtest.h so the per-revision rules below are
+// host-testable. The index is stored in NVS: only ever append.
+enum BoardRev : uint8_t { REV_V3 = 0, REV_V4, REV_V41, REV_V42, REV_V43, REV_V44, REV_V45, REV_COUNT };
+
 namespace hwt {
 
 enum Status : uint8_t { ST_NONE = 0, ST_PASS, ST_FAIL, ST_SKIP, ST_WARN, ST_INFO };
@@ -118,6 +123,57 @@ uint32_t ledPatternColor(LedPattern p, int i, int n, bool countSet, uint32_t pha
 // LEDs on the strip read off the count pattern (gotCount false = skipped).
 // expected = `leds N` (0 = not set: any count 1..64 is reported, not judged).
 Verdict evalLeds(Answer colours, Answer dots, bool gotCount, long counted, int expected);
+
+// ── Per-revision rules (1.3.0) ──────────────────────────────────────────────
+bool revHasUsbSense(uint8_t rev);      // v4.5+: GPIO15 = USB-present sense (R27/R28/C17)
+bool revHasTouchPad(uint8_t rev);      // v3-v4.4: GPIO15 = native touch T3 (gone on v4.5)
+bool revPullupsOnVccSw(uint8_t rev);   // v4.5+: I2C pull-ups R8/R12 on VCC_SW (no rail-off back-powering)
+// How the GPIO34 / GPIO39 pulls are fitted.
+enum PullFit : uint8_t {
+  PULL_FIXED,      // v3-v4.1: R9 / R10 10K pull-ups fitted, no jumpers
+  PULL_SOLDER_JP,  // v4.2, v4.3: JP1-JP4 bottom 2-pad solder jumpers (JP1 SW34 UP, JP2 SW34 DN,
+                   //   JP3 BTN39 UP, JP4 BTN39 DN), all open as shipped
+  PULL_0R_JP,      // v4.4: JP1-JP4 0805 0R positions, JP3 (BTN39 UP) fitted by JLC
+  PULL_SOLDER_3PAD,  // v4.5 (amended, PR #20): one bottom 3-pad jumper per pin, JP1 = SW34,
+                     //   JP2 = BTN39; centre = pin, UP side -> 10K -> VCC, DN side -> 10K -> GND; open
+};
+PullFit revPullFit(uint8_t rev);
+// One-line operator hints: what gives GPIO39 (knob) / GPIO34 (TTP223) its level.
+const char *knobPullHint(uint8_t rev);
+const char *dinPullHint(uint8_t rev);
+
+// ── USB-present sense on GPIO15 (v4.5+) ────────────────────────────────────
+// R27 100K from the D32's VBUS (/5V) over R28 150K + C17 100n: 3.00 V at
+// 5.00 V USB, 2.85 V at 4.75 V, 0 V without USB. Read with NO pull (the
+// ~45K internal pull-up alone would lift a no-USB pin to ~2.2 V).
+static const int kUsbGoodMinMv = 2600;     // below: WARN (VBUS < ~4.3 V or a divider off-value)
+static const int kUsbUnplugMv = 2400;      // below this (or digital LOW) = USB unplugged
+static const int kUsbAbsentMaxMv = 300;    // v4.5 CHANGES B3: cell only < 0.3 V
+static const int kUsbVilMv = 825;          // ESP32 VIL (0.25 x 3.3 V): above = FAIL
+static const uint32_t kUsbSettleMs = 3000; // after the unplug: VBUS caps bleed down through the D32's R5 100K
+// USB connected (the console is talking): `highs` of `n` digital samples
+// HIGH, mv = ADC2_CH3 reading (-1 = ADC2 busy).
+Verdict evalUsbPresent(int highs, int n, int mv);
+// Cell-only phase (the operator unplugs USB; the board keeps sampling).
+struct UsbOffRun {
+  bool seen;        // an unplug was detected (mV < kUsbUnplugMv or digital LOW)
+  uint32_t offMs;   // how long it stayed unplugged
+  int maxMv;        // highest GPIO15 mV after kUsbSettleMs (-1 = never settled / no ADC)
+  int highs;        // digital HIGH samples after kUsbSettleMs
+  bool back;        // HIGH again (USB plugged back in) before the timeout
+};
+Verdict evalUsbAbsent(const UsbOffRun &r);
+// The worse of two results (FAIL > WARN > PASS > INFO > SKIP > NONE).
+Status worse(Status a, Status b);
+
+// ── Rail-off VCC_SW / I2C picture (1.2.3 INFO; v4.5: pass criteria) ─────────
+// v3-v4.4: R8/R12 pull-ups on the always-on 3V3 back-power VCC_SW through
+// SDA/SCL and the OLED (~1.1 V): INFO only. v4.5: they sit on VCC_SW, so
+// with the rail off VCC_SW must read < kVccSwOffV45MaxMv and SDA/SCL LOW.
+// The rail-off OLED answer is reported, never judged (the probe's own
+// internal pull-ups feed the bus while it runs).
+static const uint32_t kVccSwOffV45MaxMv = 100;
+Verdict evalRailOffIo(uint8_t rev, uint32_t vccSwMv, bool sdaHigh, bool sclHigh, bool oledAck);
 
 // ── Results + summary table ────────────────────────────────────────────────
 struct Result {

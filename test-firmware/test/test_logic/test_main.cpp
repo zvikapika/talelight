@@ -275,8 +275,119 @@ static void test_leds_verdict() {
   TEST_ASSERT_TRUE(strlen(v.text) < 58);
 }
 
+// ── 1.3.0: board v4.5 ───────────────────────────────────────────────────────
+static void test_rev_rules() {
+  TEST_ASSERT_EQUAL(7, (int)REV_COUNT);   // NVS index: v4.5 appended, the old ones unchanged
+  TEST_ASSERT_EQUAL(3, (int)REV_V42);
+  for (uint8_t r = REV_V3; r <= REV_V44; r++) {
+    TEST_ASSERT_FALSE(revHasUsbSense(r));
+    TEST_ASSERT_TRUE(revHasTouchPad(r));
+    TEST_ASSERT_FALSE(revPullupsOnVccSw(r));
+  }
+  TEST_ASSERT_TRUE(revHasUsbSense(REV_V45));
+  TEST_ASSERT_FALSE(revHasTouchPad(REV_V45));
+  TEST_ASSERT_TRUE(revPullupsOnVccSw(REV_V45));
+  TEST_ASSERT_FALSE(revHasUsbSense(REV_COUNT));
+  TEST_ASSERT_EQUAL(PULL_FIXED, revPullFit(REV_V3));
+  TEST_ASSERT_EQUAL(PULL_FIXED, revPullFit(REV_V41));
+  TEST_ASSERT_EQUAL(PULL_SOLDER_JP, revPullFit(REV_V42));
+  TEST_ASSERT_EQUAL(PULL_SOLDER_JP, revPullFit(REV_V43));
+  TEST_ASSERT_EQUAL(PULL_0R_JP, revPullFit(REV_V44));
+  TEST_ASSERT_EQUAL(PULL_SOLDER_3PAD, revPullFit(REV_V45));
+}
+
+static void test_jumper_hints() {
+  TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V45), "JP2 BTN39 centre+UP"));
+  TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V42), "bridge JP3 BTN39 UP"));
+  TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V44), "0R"));
+  TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V3), "R10"));
+  TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V45), "JP1 SW34 centre+DN"));
+  TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V43), "never both"));
+  TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V41), "R9"));
+  // the knob hint ends up in a 96-char report line after "GPIO39 floating at idle (NN flips): "
+  for (uint8_t r = 0; r < REV_COUNT; r++) TEST_ASSERT_TRUE(strlen(knobPullHint(r)) <= 56);
+}
+
+static void test_usb_present() {
+  Verdict v = evalUsbPresent(50, 50, 2990);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "2990 mV"));
+  TEST_ASSERT_EQUAL(ST_PASS, evalUsbPresent(50, 50, -1).status);   // ADC2 busy: digital decides
+  TEST_ASSERT_EQUAL(ST_WARN, evalUsbPresent(50, 50, 2500).status);  // high but no margin
+  TEST_ASSERT_EQUAL(ST_FAIL, evalUsbPresent(0, 50, 0).status);      // divider / /5V missing
+  TEST_ASSERT_EQUAL(ST_FAIL, evalUsbPresent(31, 50, 1800).status);  // unstable
+  TEST_ASSERT_EQUAL(ST_FAIL, evalUsbPresent(0, 0, 0).status);
+  TEST_ASSERT_TRUE(strlen(evalUsbPresent(31, 50, 1800).text) < 58);
+  const int his[] = {0, 31, 50}, mvs[] = {-1, 0, 2500, 3100};
+  for (int hi : his)
+    for (int mv : mvs) TEST_ASSERT_TRUE(strlen(evalUsbPresent(hi, 50, mv).text) <= 42);
+}
+
+static void test_usb_absent() {
+  UsbOffRun r = {true, 8000, 40, 0, true};
+  Verdict v = evalUsbAbsent(r);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "40 mV"));
+  r.maxMv = 0;
+  TEST_ASSERT_EQUAL(ST_PASS, evalUsbAbsent(r).status);
+  r.maxMv = 450;   // B3: < 0.3 V
+  TEST_ASSERT_EQUAL(ST_WARN, evalUsbAbsent(r).status);
+  r.maxMv = 1200;  // above VIL: a "no USB" that might read HIGH
+  TEST_ASSERT_EQUAL(ST_FAIL, evalUsbAbsent(r).status);
+  r.maxMv = 100;
+  r.highs = 1;
+  TEST_ASSERT_EQUAL(ST_FAIL, evalUsbAbsent(r).status);
+  r.highs = 0;
+  r.back = false;
+  TEST_ASSERT_EQUAL(ST_WARN, evalUsbAbsent(r).status);
+  r.back = true;
+  r.offMs = 2500;  // replugged before the settle window ended
+  TEST_ASSERT_EQUAL(ST_WARN, evalUsbAbsent(r).status);
+  UsbOffRun none = {false, 0, -1, 0, false};
+  TEST_ASSERT_EQUAL(ST_WARN, evalUsbAbsent(none).status);
+  UsbOffRun noAdc = {true, 6000, -1, 0, true};
+  TEST_ASSERT_EQUAL(ST_PASS, evalUsbAbsent(noAdc).status);
+  // the combined summary text ("in HIGH 2990 mV; " + this) must fit a 58-char cell
+  UsbOffRun big = {true, 119000, 299, 0, true};
+  TEST_ASSERT_TRUE(strlen(evalUsbAbsent(big).text) + strlen("in HIGH 2990 mV; ") < 58);
+  const UsbOffRun cases[] = {{true, 119000, 3300, 9, true}, {true, 119000, 824, 0, true}, {true, 119000, 299, 0, false},
+                             {false, 0, -1, 0, false}, {true, 3999, -1, 0, true}};
+  for (const UsbOffRun &c : cases) TEST_ASSERT_TRUE(strlen(evalUsbAbsent(c).text) + strlen("in unstable 2990 mV; ") <= 58);
+}
+
+static void test_worse() {
+  TEST_ASSERT_EQUAL(ST_FAIL, worse(ST_PASS, ST_FAIL));
+  TEST_ASSERT_EQUAL(ST_FAIL, worse(ST_FAIL, ST_WARN));
+  TEST_ASSERT_EQUAL(ST_WARN, worse(ST_PASS, ST_WARN));
+  TEST_ASSERT_EQUAL(ST_PASS, worse(ST_PASS, ST_SKIP));
+  TEST_ASSERT_EQUAL(ST_PASS, worse(ST_SKIP, ST_PASS));
+}
+
+static void test_rail_off_io() {
+  // v4.2: back-powered ~1.1 V, lines HIGH, OLED ACK = INFO, never a FAIL
+  Verdict v = evalRailOffIo(REV_V42, 1193, true, true, true);
+  TEST_ASSERT_EQUAL(ST_INFO, v.status);
+  TEST_ASSERT_EQUAL(ST_INFO, evalRailOffIo(REV_V44, 1085, false, false, false).status);
+  // v4.5: < 100 mV and lines LOW = PASS
+  v = evalRailOffIo(REV_V45, 0, false, false, false);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_EQUAL(ST_PASS, evalRailOffIo(REV_V45, 99, false, false, false).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalRailOffIo(REV_V45, 100, false, false, false).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalRailOffIo(REV_V45, 1193, true, true, true).status);   // a v4.4-style board
+  TEST_ASSERT_EQUAL(ST_FAIL, evalRailOffIo(REV_V45, 20, true, false, false).status);
+  TEST_ASSERT_EQUAL(ST_PASS, evalRailOffIo(REV_V45, 20, false, false, true).status);   // OLED ACK: reported only
+  TEST_ASSERT_TRUE(strlen(evalRailOffIo(REV_V42, 3124, true, true, true).text) < 58);
+  TEST_ASSERT_TRUE(strlen(evalRailOffIo(REV_V45, 3124, true, true, true).text) < 58);
+}
+
 int main(int, char **) {
   UNITY_BEGIN();
+  RUN_TEST(test_rev_rules);
+  RUN_TEST(test_jumper_hints);
+  RUN_TEST(test_usb_present);
+  RUN_TEST(test_usb_absent);
+  RUN_TEST(test_worse);
+  RUN_TEST(test_rail_off_io);
   RUN_TEST(test_leds_default_is_64);
   RUN_TEST(test_leds_fill_on_13_of_64);
   RUN_TEST(test_leds_dots_on_13);

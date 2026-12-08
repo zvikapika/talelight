@@ -7,7 +7,7 @@ using namespace hwt;
 bool gAbort = false;
 
 void con(const char *fmt, ...) {
-  char buf[256];
+  char buf[512];   // 1.3.0: 256 cut multi-line operator texts
   va_list ap;
   va_start(ap, fmt);
   vsnprintf(buf, sizeof buf, fmt, ap);

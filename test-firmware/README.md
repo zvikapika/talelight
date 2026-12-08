@@ -1,6 +1,6 @@
 # soundapp hardware test firmware
 
-Serial-console firmware that checks every hardware block of a soundapp board (v3, v4, v4.1, v4.2, v4.3, v4.4) with a Lolin D32. It covers both product configurations:
+Serial-console firmware that checks every hardware block of a soundapp board (v3, v4, v4.1, v4.2, v4.3, v4.4, v4.5) with a Lolin D32. It covers both product configurations:
 
 - **TaleLight**: OLED, SD card, encoder and buttons, 13 LEDs.
 - **TalkieClockie**: SPIFFS, 8 LEDs, no OLED, SD card or encoder.
@@ -9,7 +9,7 @@ This is a **separate PlatformIO project**. It has no publish hook, no OTA and no
 
 Every pin comes from one header, [`include/board_pins.h`](include/board_pins.h). The header also has notes for each board revision.
 
-> **Status:** the firmware builds and the 17 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l` (up to 1.1.0: since 1.2.0 the boot-time VBAT read of the no-cell guard hangs in QEMU, which has no SAR ADC, so the QEMU smoke test needs 1.1.0 or a build without that read).
+> **Status:** the firmware builds and the 23 host tests pass. It boots in Espressif QEMU (`scripts/qemu_smoke.py`), where these work: the console, settings and usage errors, `chip` and `xtal` (QEMU-emulated values), `spiffs` (blank → format → write/verify), the summary table, and the FAIL/SKIP paths of `sd`/`oled`/`knob`/`back`/`encoder`/`din`/`tone_l` (up to 1.1.0: since 1.2.0 the boot-time VBAT read of the no-cell guard hangs in QEMU, which has no SAR ADC, so the QEMU smoke test needs 1.1.0 or a build without that read).
 >
 > It has been run on an AudioApp 4.2 board, the board of the TaleLight build (1.2.0: the no-cell guard, `force` and the rail experiment knobs, with no cell; see [Rail soft start](#rail-soft-start-120)). QEMU has no ADC, Wi-Fi, deep sleep or board peripherals, so the QEMU smoke test covers only the console and the FAIL/SKIP paths (the `leds` test stops after its first strip frame there: QEMU does not complete the I2S1 DMA). The 1.1.0 LED patterns and verdicts are covered by the host tests, not yet by a run on a board. The sample output below shows the format.
 
@@ -25,7 +25,10 @@ Every pin comes from one header, [`include/board_pins.h`](include/board_pins.h).
   - the LED strip;
   - the TTP223 module on J10 (signal on pin 3), powered from **J22** (always-on 3V3, v4.1+) for the deep-sleep wake test;
   - the knob/encoder on J9.
-  - v4.2+: bridge **JP3** (`BTN39 UP`) for the knob button. A TTP223 needs no jumper (or JP2 `SW34 DN`).
+  - Jumpers (see [Board v4.5](#board-v45-130) and the revision table at the end):
+    - v4.2, v4.3: bottom 2-pad **solder** jumpers, all open as shipped. Bridge **JP3** (`BTN39 UP`) for the knob button. A TTP223 needs no jumper (or JP2 `SW34 DN`). One bridge per pin, never UP and DN together.
+    - v4.4: 0R positions; JLC fits JP3, so the knob needs nothing.
+    - v4.5: one bottom **3-pad** solder jumper per pin, centre = the pin, all open as shipped. Bridge **JP2 `BTN39` centre + UP** for the knob button. A TTP223 needs none (or JP1 `SW34` centre + DN). Bridge one side only, never all three pads.
 - A cell in the holder, or USB only. With no cell (VBAT above 4.35 V, the D32's charger output) the battery test reports `SKIP no cell`, and every test that switches the rail is skipped (see [No cell: the guard](#no-cell-the-guard-120)).
 
 ## Build and flash
@@ -45,7 +48,7 @@ pio device monitor           # 115200 baud
 | `soundapp-hwtest-<ver>-factory.bin` | `esptool.py --chip esp32 --port <port> --baud 460800 write_flash 0x0 soundapp-hwtest-<ver>-factory.bin` | **erased** (the image is one block from 0x0, padded with 0xFF). Use it on fresh boards only. |
 | `soundapp-hwtest-<ver>/` (bootloader, partitions, boot_app0, firmware) | `./flash-parts.sh <port>` (writes 0x1000 / 0x8000 / 0xe000 / 0x10000) | kept |
 
-- `SHA256SUMS-<ver>` holds the checksums. The 1.2.3 images are also attached to this repo's v1.5 release.
+- `SHA256SUMS-<ver>` holds the checksums. The 1.3.0 images are also attached to this repo's v1.6 release.
 - `scripts/make_release.sh` rebuilds all of these from a clean link.
 
 ### Partition table
@@ -72,12 +75,12 @@ Commands are typed at 115200 baud and end with Enter (CR or LF). Every test prin
 |---|---|
 | `help` | the command list, with the current settings |
 | `all` | every test of the profile in order. The operator answers `y`/`n`, **Enter alone skips a step**, and `q` aborts. A summary table follows at the end. |
-| `all auto` | only the unattended tests (no operator): chip, battery, xtal, i2c, the automatic part of rail, sd/spiffs, wifi, the oled init, sleep_timer |
+| `all auto` | only the unattended tests (no operator): chip, battery, usb (v4.5: the USB-in part), xtal, i2c, the automatic part of rail, sd/spiffs, wifi, the oled init, sleep_timer |
 | `<test>` | one test (names in the next table) |
 | `audio` / `inputs` / `sleep` | the test groups tone_l..clicks / encoder..din / sleep_* |
 | `summary`, `clear` | print or forget the stored results. They are kept in RTC memory through deep sleep. |
 | `profile tl\|tc` | TaleLight or TalkieClockie peripherals (saved) |
-| `board v3\|v4\|v4.1\|v4.2\|v4.3\|v4.4` | the revision. It changes expectations only, never pins (saved; default v4.2, the TaleLight board). |
+| `board v3\|v4\|v4.1\|v4.2\|v4.3\|v4.4\|v4.5` | the revision. It changes expectations only, never pins (saved; default v4.2, the TaleLight board). It also prints the jumper fit and, on v4.5, the GPIO15 / I2C rules. |
 | `vol <0-100>` | tone level as a % of the product's 100 % gain (saved; default 40) |
 | `leds <n>` | expected strip length, 1-64 (saved). `leds 0` = not set (the default): the LED test drives 64, the most any product has. `leds` alone runs the LED test. |
 | `detents <n>` | encoder clicks to turn each way (saved; default 5) |
@@ -101,10 +104,11 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | Test | H | Profile | What it checks | PASS when |
 |---|---|---|---|---|
 | `chip` | | both | model, revision, cores, flash size/speed, MAC, heap, ADC eFuse calibration, PSRAM | ESP32, ≥ 4 MB flash, heap > 100 KB. PSRAM found = WARN, because the D32 has none. |
-| `battery` | | both | VBAT on GPIO35 with the rail off: legacy ADC1 + `esp_adc_cal`, x2 for the divider, as TalkieClockie 1.9.76 does | 3300-4250 mV. 3000-3299 = WARN (low cell). 4251-4350 = WARN (charging). 4351-5300 = SKIP `no cell` (the D32's charger output alone; judged on the highest of 20 reads, because that output is not steady). < 3000 or > 5300 = FAIL. USB 5V is not wired to any GPIO, so it isn't sensed. |
+| `battery` | | both | VBAT on GPIO35 with the rail off: legacy ADC1 + `esp_adc_cal`, x2 for the divider, as TalkieClockie 1.9.76 does | 3300-4250 mV. 3000-3299 = WARN (low cell). 4251-4350 = WARN (charging). 4351-5300 = SKIP `no cell` (the D32's charger output alone; judged on the highest of 20 reads, because that output is not steady). < 3000 or > 5300 = FAIL. Up to v4.4, USB 5V is not wired to any GPIO, so it isn't sensed; on v4.5 the GPIO15 level is printed (`usb` judges it). |
+| `usb` | H (partly) | both | 1.3.0, **v4.5 only** (SKIP on older boards): GPIO15 as an input with **no pull** (R27 100K / R28 150K / C17 from the D32's USB 5V): 50 digital samples + the voltage on ADC2_CH3. Run alone (not in `all`) with a cell in: the operator unplugs USB for ~8 s and plugs it back in while the board samples GPIO15 on the cell (see [Board v4.5](#board-v45-130)). | USB in: HIGH on every sample and ≥ 2600 mV (HIGH but lower = WARN; LOW or unstable = FAIL). Cell only, judged from 3 s after the unplug: < 300 mV and never HIGH = PASS; 300-825 mV = WARN (B5819 leakage); above VIL (825 mV) or any HIGH sample = FAIL. Unplug not seen, or unplugged < 4 s = WARN. |
 | `xtal` | | both | 32.768 kHz Y1: enable it, probe it with `rtc_clk_cal()` (a real measurement against the 40 MHz XTAL) for up to 3 s, then calibrate it over 1024 cycles. The RTC slow clock is **not** switched (touch timing), and the oscillator is turned off again. | It locks within 3 s. More than ±100 ppm off = WARN. |
-| `i2c` | | both | 1.2.3: rail OFF first, INFO only: VCC_SW (R6/GPIO36), SDA/SCL levels, SCL in mV, whether 0x3C answers (see [Rail-off back-powering](#rail-off-back-powering-123)). Then rail ON + 1 s settle: SDA21/SCL14 idle levels (pull-ups R12/R8 4.7K to the always-on 3V3) and a scan of 0x01-0x7E | With the rail ON: both lines HIGH, and (TaleLight) OLED 0x3C present. TalkieClockie expects no device. The rail-off levels never fail the test (up to 1.2.2 they did). |
-| `rail` | H (partly) | both | Soft start (TalkieClockie 1.9.90's sequence: I2S pins undriven, 75 ms 20 kHz ramp, brownout detector held off; every test that switches the rail uses it). Auto (1.2.3): VCC_SW itself through R6/GPIO36, rail off and 1 s after rail on; OLED 0x3C with the rail on and off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | VCC_SW ≥ 2800 mV with the rail on and < 2800 mV with it off (else FAIL: rail does not come up / stays up, Q3?), or the operator confirms both LED states. TaleLight with the OLED silent at rail on = WARN. The OLED answering with the rail off is INFO "back-powered via I/O" (a WARN up to 1.2.2). |
+| `i2c` | | both | 1.2.3: rail OFF first: VCC_SW (R6/GPIO36), SDA/SCL levels, SCL in mV, whether 0x3C answers (see [Rail-off back-powering](#rail-off-back-powering-123)). Then rail ON + 1 s settle: SDA21/SCL14 idle levels (pull-ups R12/R8 4.7K: to the always-on 3V3 up to v4.4, to VCC_SW on v4.5) and a scan of 0x01-0x7E | With the rail ON: both lines HIGH, and (TaleLight) OLED 0x3C present. TalkieClockie expects no device. Up to v4.4 the rail-off values are INFO and never fail the test (up to 1.2.2 they did). **v4.5 (1.3.0):** rail off, VCC_SW must fall below **100 mV** within 5 s (read on the ADC's 0 dB range) and SDA/SCL must read LOW, else FAIL. The rail-off OLED answer is printed, not judged. |
+| `rail` | H (partly) | both | Soft start (TalkieClockie 1.9.90's sequence: I2S pins undriven, 75 ms 20 kHz ramp, brownout detector held off; every test that switches the rail uses it). Auto (1.2.3): VCC_SW itself through R6/GPIO36, rail off and 1 s after rail on; OLED 0x3C with the rail on and off; VBAT sag is logged. Operator: LED 1 lit with the rail on, dark with it off. | VCC_SW ≥ 2800 mV with the rail on and, with it off, < 2800 mV up to v4.4 / **< 100 mV on v4.5** (else FAIL: rail does not come up / stays up or is fed, Q3?), or the operator confirms both LED states. TaleLight with the OLED silent at rail on = WARN. Up to v4.4 the OLED answering with the rail off is INFO "back-powered via I/O" (a WARN up to 1.2.2). |
 | `sd` | | TaleLight | SPI SD (CLK25 MISO36 MOSI22 CS23, 4 MHz): mount, type, card/FS size, write 1 MiB, read and verify it, time both, delete | All steps OK. No card = FAIL (there is no card-detect line). Too full = WARN. |
 | `spiffs` | | TalkieClockie | mount; if that fails and the partition is completely erased (a fresh board), format it first. Then size and use; write, verify and delete 64 KB. | All steps OK. A partition that holds data but does not mount = FAIL, and it is left untouched. |
 | `wifi` | | both | a scan: count, the 8 strongest, the best RSSI | ≥ 1 network, best > -80 dBm (else WARN) |
@@ -117,14 +121,14 @@ After `all`, the rail is always off. Tones and LEDs are low by default: LEDs at 
 | `volume` | H | both | 1 kHz at 10/25/50/75/100 % of the product's max gain: TaleLight 0.1066, TalkieClockie 0.1333 of full scale | five rising steps, no distortion |
 | `clicks` | H | both | 3 rail on/off cycles with **A**, the product sequence of TaleLight 3.7.44: ramp, I2S silence started as soon as the rail is fully on (one ramp, 75 ms by default, after POWER_CTRL rises), then 50 ms zeros → I2S off → 40 ms → POWER_CTRL LOW 5 ms → released. Then 3 cycles with **B**, no sequencing (I2S 500 ms late, rail released while I2S clocks), as a reference. | **A** is click-free. On v4.3+ a click in A = FAIL; before v4.3 (no mute network) a click is expected (INFO). B is recorded for information. |
 | `encoder` | H | TaleLight | Gray-code ISR on ENC_A18/ENC_B19 (TaleLight's table). The operator turns N clicks CW and then CCW; each phase ends 1.5 s after the knob stops. | both directions = N detents (4 counts each), CW positive. CW negative = WARN (A/B swapped vs the firmware). A partial detent = WARN. |
-| `knob` | H | TaleLight | GPIO39, active LOW, external pull-up: idle level and floating check, then one press + release | idle HIGH and stable, press + release seen. Floating/LOW at idle = FAIL (v4.2+: JP3). |
+| `knob` | H | TaleLight | GPIO39, active LOW, external pull-up: idle level and floating check, then one press + release | idle HIGH and stable, press + release seen. Floating/LOW at idle = FAIL; the message names the pull-up for the board revision (R10 on v3-v4.1, the JP3 solder bridge on v4.2/v4.3, JP3 0R on v4.4, JP2 centre + UP on v4.5). |
 | `back` / `confirm` | H | TaleLight | GPIO5 / GPIO26, INPUT_PULLUP, active LOW | same as `knob`. SKIP on v3 (those pins aren't connected). |
-| `touch` | H | both | GPIO15/T3 with the rail on: untouched mean/sd over 1 s, then hold the pad. It waits for 200 ms under the 10 % line, then takes the touched mean over 0.5 s. | the touched reading is ≥ 10 % below untouched, and the noise is < 1/10 of the drop (else WARN) |
+| `touch` | H | both | v3-v4.4: GPIO15/T3 with the rail on: untouched mean/sd over 1 s, then hold the pad. It waits for 200 ms under the 10 % line, then takes the touched mean over 0.5 s. **v4.5: SKIP** without touching GPIO15 (it is the USB sense; touch is the TTP223, `din`). | the touched reading is ≥ 10 % below untouched, and the noise is < 1/10 of the drop (else WARN) |
 | `din` | H | both | GPIO34 (TTP223 OUT, active HIGH) with the rail on (J10.2 is VCC_SW): idle level, then 3 taps (30 ms debounce) | idle LOW and 3 taps counted |
 | `sleep_timer` | Z | both | deep sleep with a 5 s timer | woken by the timer after 4-8 s (RC slow clock) |
 | `sleep_din` | H Z | both | ext0 on GPIO34 = HIGH, 30 s timer fallback. The TTP223 must be on J22. | woken by ext0 |
 | `sleep_knob` | H Z | TaleLight | ext1 on GPIO39 all-low, 30 s fallback | woken by ext1 |
-| `sleep_touch` | H Z | both | touch wake on T3, best effort: the Arduino 3.3 core sets the ESP32 wake threshold from its own benchmark | woken by touch |
+| `sleep_touch` | H Z | both | v3-v4.4: touch wake on T3, best effort: the Arduino 3.3 core sets the ESP32 wake threshold from its own benchmark. **v4.5: SKIP** (no `touchRead` of GPIO15; the TTP223 wake is `sleep_din`). | woken by touch |
 
 The summary ends with `TOTAL n: p PASS, f FAIL, ... -> BOARD FAILED | NO FAILURES`.
 
@@ -233,7 +237,7 @@ Watch the console with `scripts/hwt_console.py`. A normal serial monitor reopens
 
 ### Rail-off back-powering (1.2.3)
 
-**Netlist** (the v4.2 board in [`pcb/`](../pcb/); the earlier and later revisions have the same parts on these nets): the I2C pull-ups **R12 (SDA) and R8 (SCL), 4.7K, go to the always-on 3V3 (VCC)**, not to VCC_SW. R3-R7 (10K) are the microSD pull-ups and they do sit on VCC_SW. The OLED header J11 is powered from VCC_SW. With the rail off, current runs 3V3 → R12/R8 → SDA/SCL → the OLED module → VCC_SW, and from there into everything else on VCC_SW (DAC module, the SD pull-ups to GPIO22/23/36, J7-J10, C1). So VCC_SW never really goes to 0 V, and the OLED keeps running on what comes in through the bus lines.
+**Netlist** (the v4.2 board in [`pcb/`](../pcb/); the earlier revisions up to v4.4 have the same parts on these nets, v4.5 moved R8/R12 to VCC_SW): the I2C pull-ups **R12 (SDA) and R8 (SCL), 4.7K, go to the always-on 3V3 (VCC)**, not to VCC_SW. R3-R7 (10K) are the microSD pull-ups and they do sit on VCC_SW. The OLED header J11 is powered from VCC_SW. With the rail off, current runs 3V3 → R12/R8 → SDA/SCL → the OLED module → VCC_SW, and from there into everything else on VCC_SW (DAC module, the SD pull-ups to GPIO22/23/36, J7-J10, C1). So VCC_SW never really goes to 0 V, and the OLED keeps running on what comes in through the bus lines.
 
 **VCC_SW can be measured**: R6 (10K) ties VCC_SW to SD_MISO = GPIO36 = ADC1_CH0, an input-only pin with no internal pull. With SPI idle, GPIO36 reads VCC_SW (`readVccSwMv()`; fully on = ~3100 mV, where the 12 dB range clips). SCL (GPIO14) is also ADC2_CH6, so its voltage can be read too. GPIO21 (SDA) has no ADC.
 
@@ -255,11 +259,49 @@ Decay after `rail off`: 1.8 V at +2 ms, 1.2 V (or 1.08 V) by +50 ms, then flat a
 
 **Why HIGH earlier and LOW later.** With the rail off the bus lines sit one diode drop (~0.6 V) above the back-powered VCC_SW: 1.80 V when VCC_SW was 1.19 V, 1.69 V when it was 1.08 V. This ESP32's input switches between those two values (1.75 V during the decay read HIGH, 1.69 V read LOW), so a ~110 mV shift in VCC_SW flips both lines from HIGH to LOW. Nothing on the board changed, and it isn't GPIO state left over from a previous test: every pin was a plain input in both states (`bp` "pins as left"). A software `reboot` did not bring the higher level back; re-flashing over USB did (EN held in reset, then ~20 s in the ROM bootloader): the next `all auto` read 1192 mV and H / H again. So the lower level outlives an ESP32 software restart. The likeliest place for it is the back-powered side (OLED, SD card, DAC module running on ~1.1 V after `sd` / `oled` used them), but that is an inference: which module pulls VCC_SW harder, and why the flash reset clears it, was not split out. The OLED's rail-off ACK is the same threshold effect: at 1.09 V it still answered, at 1.07 V it did not. So both 1.2.2 results (`i2c` FAIL with the lines LOW and the rail off; `rail` WARN "OLED answers with the rail off") came from back-powering, not from a fault. From 1.2.3 the pull-up check and the OLED probe run with the rail on, and the rail-off values are printed as INFO. The `rail` test now judges the rail on VCC_SW itself (≥ 2800 mV on, < 2800 mV off). A shorted Q3 would read ~3100 mV with the rail off and FAIL.
 
-The back-powering is a design property, not a bench fault: the bus pull-ups on 3V3 plus a VCC_SW-powered OLED. It costs the cell current whenever the rail is off, deep sleep included: (3.3 V − ~1.75 V) / 4.7K ≈ 0.33 mA per line, ~0.65 mA for SDA + SCL. That's computed from the voltages above, assuming SDA sits where SCL does, and was not measured with a meter. Moving R12/R8 to VCC_SW (or powering J11 from 3V3) on a later revision would stop it. That's a PCB decision and is not part of this firmware.
+The back-powering is a design property, not a bench fault: the bus pull-ups on 3V3 plus a VCC_SW-powered OLED. It costs the cell current whenever the rail is off, deep sleep included: (3.3 V − ~1.75 V) / 4.7K ≈ 0.33 mA per line, ~0.65 mA for SDA + SCL. That's computed from the voltages above, assuming SDA sits where SCL does, and was not measured with a meter. Moving R12/R8 to VCC_SW (or powering J11 from 3V3) on a later revision would stop it. That's a PCB decision and is not part of this firmware. **v4.5 did it** (R8/R12 on VCC_SW): see [Board v4.5](#board-v45-130).
+
+### Board v4.5 (1.3.0)
+
+`board v4.5` (AudioApp 4.5; its PCB change log is in the private exmachina-pcb repo) keeps every pin. Three things on the board changed, and with them what the tests expect:
+
+| v4.5 change | What 1.3.0 does on `board v4.5` |
+|---|---|
+| I2C pull-ups R8 (SCL) / R12 (SDA) moved from the always-on 3V3 to **VCC_SW**. With the rail off nothing back-powers the rail any more: SDA/SCL sit at ~0 V and VCC_SW stays < 0.1 V with the OLED fitted (v4.4: ~1.05 V). | `i2c` and `rail` read the rail-off VCC_SW on the ADC's 0 dB range (the 12 dB range can't resolve 100 mV). It waits up to 5 s for the rail's caps to bleed down. **VCC_SW < 100 mV is a PASS criterion** (a FAIL above), and in `i2c` so are SDA and SCL reading LOW. Up to v4.4 these stay INFO. The rail-off OLED probe is printed only: Wire's own internal pull-ups feed the bus while it probes. `bp` adds the 0 dB value to its decay rows. |
+| **GPIO15 = USB-present sense**: R27 100K from the D32's VBUS (/5V), R28 150K + C17 100n to GND. ~3.0 V with USB, ~0 V on the cell. The native touch path (R26, D3, J12) is gone. | New `usb` test, see below. `battery` prints the GPIO15 level. `touch` and `sleep_touch` **SKIP** and never call `touchRead()` on GPIO15; touch on v4.5 is the TTP223 on GPIO34 (`din`, `sleep_din`). At boot the firmware drops GPIO15's reset-default pull-up (input, no pull). |
+| Pull select is **one bottom 3-pad solder jumper per pin** (amended before ordering): JP1 = SW34 (GPIO34), JP2 = BTN39 (GPIO39). The centre pad is the pin, the UP side goes through 10K to VCC and the DN side through 10K to GND. v4.4 had 0R parts with JP3 fitted by JLC; v4.5 has none fitted as shipped. | `board v4.5` and `all` print the jumper fit: bridge JP2 `BTN39` centre + UP by hand on TaleLight knob boards; JP1 `SW34` centre + DN or none for a TTP223; JP1 centre + UP only for a switch to GND. Bridge one side only, never all three pads. `knob`, `sleep_knob` and `din` name the jumper when the pin idles wrong. |
+
+**`usb`, step by step** (needs a cell; run it on its own, not inside `all`):
+
+1. With USB plugged in (the console runs over it), GPIO15 is read as an input with no pull: 50 samples plus the voltage on ADC2_CH3. All HIGH and ≥ 2600 mV = PASS.
+2. `Unplug USB now? y`: unplug the cable, wait ~8 s, plug it back in. The board runs on the cell and samples GPIO15 every 20 ms. It judges only the samples from 3 s after the unplug (VBUS bleeds down through the D32's R5 100K) until 100 ms before the replug, so neither edge counts.
+3. The result is saved in NVS before it is printed. A monitor that resets the board when it reopens the port (`pio device monitor` does, through DTR/RTS) loses the live line, and the result then prints at the next boot as `== usb (cell-only check, finished before this boot)`, and in `summary`. `scripts/hwt_console.py` doesn't reset the board.
+4. In `all` / `all auto` only step 1 runs, because unplugging would stop the run.
+
+#### v4.5 first-article bench checklist (CHANGES section 6)
+
+| # | Check (v4.5 PCB change log, section 6) | How |
+|---|---|---|
+| B1 | **I2C rail-off.** Rail off with the OLED fitted: VCC_SW (TP5) < 0.1 V (v4.4: ~1.05 V). Rail on: the OLED and an I2C scan work. | `board v4.5`, then `i2c` (rail-off VCC_SW < 100 mV and SDA/SCL LOW, then the scan with the rail on finds 0x3C) and `rail`. `bp` if it fails: the row that lifts VCC_SW names the pin group feeding it. Confirm with a meter on TP5. |
+| B2 | **Knob wake.** With BTN39 UP bridged, the knob button wakes the TaleLight from deep sleep. | Bridge JP2 `BTN39` centre + UP, then `knob` and `sleep_knob` (ext1 wake). |
+| B3 | **USB sense.** GPIO15 ~3.0 V with USB in. On cell only < 0.3 V (B5819 leakage), awake **and** in deep sleep. 5 V fed on J1 reads high. | `usb` covers USB-in and cell-only awake. Deep sleep and J1 are meter checks: GPIO15 to GND during `sleep_timer` (5 s) or `sleep_din` (30 s) on the cell, and with 5 V on J1 and no USB. `battery` prints the level at a glance. |
+| B4 | **Boot.** Cell only and from USB, with and without the cell, 10 times each. A missing ROM boot log on battery is expected and harmless (GPIO15 = MTDO strap). | Power cycles by hand. Each boot prints the firmware banner, whether or not the ROM log appeared. |
+| B5 | **Solder jumpers.** Check every bridge with a meter. Bridge one side per jumper only, centre-UP or centre-DN, never all three pads. On an unbridged jumper, the pin must read open to both VCC and GND through the jumper. | Meter. `knob` / `din` FAIL or MIXED with a jumper hint if the pin idles wrong. |
+
+**Not yet run on a v4.5 board**: none exists yet (nothing ordered). Bench checks on the AudioApp 4.2 board (2026-12-08, release build 1.3.0, cell in):
+
+- **Regression with `board v4.2`:** `all auto` gave 7 PASS / 0 FAIL / 1 WARN (`battery` 4252 mV, charging) / 1 SKIP (`usb`: no USB sense on v4.2) / 1 INFO (`oled`). That is the 1.2.3 result plus the new `usb` SKIP.
+- **Negative test with `board v4.5` set on that v4.2 board:**
+  - `i2c` FAILs `off: VCC_SW 1096 mV >= 100 (back-powered)` after waiting the full 5 s. That is correct: its pull-ups are on 3V3.
+  - `usb` FAILs (`USB in, GPIO15 LOW` or `unstable`). Its GPIO15 goes to the touch path and floats at 213-802 mV.
+  - `touch` and `sleep_touch` SKIP.
+  - The NVS hand-over works both ways. A monitor-style reset during the cell-only wait printed the pending result at the next boot. A run left to time out printed its result live, and the next boot printed nothing.
+- **Afterwards:** the board was set back to `board v4.2`.
 
 ### Not covered (no way to measure it from the MCU)
 
-- USB 5V presence: /5V has no GPIO.
+- USB 5V presence up to v4.4: /5V has no GPIO there (v4.5: `usb`).
+- GPIO15 during deep sleep (v4.5 B3): the firmware is asleep. Use a meter.
 - Real VCC_SW / VBAT_SW voltages: no divider. The rail is proven through the devices on it.
 - Charger current, and the reverse-polarity FET (v4.2+).
 - The /MUTE_N and XSMT levels (v4.3): heard through `clicks` only.
@@ -277,6 +319,8 @@ See the end of [`include/board_pins.h`](include/board_pins.h). In short:
 | v4 / v4.1 | broken-out GPIO headers; J22 always-on 3V3 (v4.1) |
 | v4.2 | **the TaleLight board.** Q4 reverse polarity; plug-in PAM8403 module. Pulls via open solder jumpers JP1-JP4: bridge `BTN39 UP` (JP3) for the knob; `SW34 DN` (JP2) or none for a TTP223. No mute network, so a click in `clicks` A is INFO, not FAIL. |
 | v4.3 | on-board PAM8403 + /MUTE_N RC: `clicks` sequence A must be silent |
+| v4.4 | v4.3 pin map. JP1-JP4 are 0805 0R positions: JLC fits JP3 (`BTN39 UP`), so the knob needs no bridge; JP1/JP2/JP4 open. |
+| v4.5 | v4.4 pin map. I2C pull-ups on VCC_SW: with the rail off, VCC_SW < 100 mV and SDA/SCL LOW are PASS criteria. One bottom 3-pad solder jumper per pin (JP1 SW34, JP2 BTN39), none fitted: bridge JP2 centre + UP for the knob. GPIO15 = USB sense (`usb`), no touch pad. See [Board v4.5](#board-v45-130). |
 
 ## Sample output (format)
 

@@ -252,6 +252,84 @@ Verdict evalLeds(Answer colours, Answer dots, bool gotCount, long counted, int e
   return mk(s, "colours %s, dots %s; %s", c, d, cnt);
 }
 
+// ── Per-revision rules (1.3.0) ──────────────────────────────────────────────
+bool revHasUsbSense(uint8_t rev) { return rev >= REV_V45 && rev < REV_COUNT; }
+bool revHasTouchPad(uint8_t rev) { return rev < REV_V45; }
+bool revPullupsOnVccSw(uint8_t rev) { return rev >= REV_V45 && rev < REV_COUNT; }
+
+PullFit revPullFit(uint8_t rev) {
+  if (rev <= REV_V41) return PULL_FIXED;
+  if (rev == REV_V44) return PULL_0R_JP;
+  if (rev >= REV_V45) return PULL_SOLDER_3PAD;
+  return PULL_SOLDER_JP;   // v4.2, v4.3
+}
+
+const char *knobPullHint(uint8_t rev) {
+  switch (revPullFit(rev)) {
+    case PULL_FIXED: return "R10 10K pull-up (v3-v4.1): check R10 / J9";
+    case PULL_0R_JP: return "JP3 BTN39 UP 0R (JLC-fitted on v4.4); JP4 open";
+    case PULL_SOLDER_3PAD: return "bridge JP2 BTN39 centre+UP (3-pad, bottom), not DN";
+    default: return "bridge JP3 BTN39 UP (bottom solder jumper), JP4 open";
+  }
+}
+
+const char *dinPullHint(uint8_t rev) {
+  switch (revPullFit(rev)) {
+    case PULL_FIXED: return "R9 10K pull-up fitted: an unplugged module reads HIGH";
+    case PULL_0R_JP: return "TTP223: JP1/JP2 0R open (or JP2 SW34 DN); JP1 only for a switch";
+    case PULL_SOLDER_3PAD:
+      return "TTP223: JP1 SW34 centre+DN or none; centre+UP only for a switch to GND, never all 3 pads";
+    default: return "TTP223: JP2 SW34 DN or none; JP1 SW34 UP only for a switch to GND, never both";
+  }
+}
+
+Verdict evalUsbPresent(int highs, int n, int mv) {
+  char m[16];
+  if (mv >= 0) snprintf(m, sizeof m, "%d mV", mv);
+  else snprintf(m, sizeof m, "ADC2?");   // ADC2 busy (Wi-Fi)
+  if (n <= 0) return mk(ST_FAIL, "no samples");
+  if (highs == 0) return mk(ST_FAIL, "USB in, GPIO15 LOW %s (R27/R28/5V?)", m);
+  if (highs < n) return mk(ST_FAIL, "USB in, GPIO15 unstable %d/%d hi %s", highs, n, m);
+  if (mv >= 0 && mv < kUsbGoodMinMv) return mk(ST_WARN, "USB in: GPIO15 HIGH but only %s", m);
+  return mk(ST_PASS, "USB in: GPIO15 HIGH, %s", m);
+}
+
+Verdict evalUsbAbsent(const UsbOffRun &r) {
+  if (!r.seen) return mk(ST_WARN, "no unplug seen (stayed > %d mV)", kUsbUnplugMv);
+  if (r.offMs < kUsbSettleMs + 1000)
+    return mk(ST_WARN, "unplugged %lu ms only (need >= 4 s)", (unsigned long)r.offMs);
+  if (r.highs > 0 || r.maxMv > kUsbVilMv)
+    return mk(ST_FAIL, "cell: %d mV%s (B5819/R28?)", r.maxMv, r.highs ? " HIGH" : "");
+  if (r.maxMv > kUsbAbsentMaxMv) return mk(ST_WARN, "cell: %d mV > 300 (B5819 leak?)", r.maxMv);
+  if (!r.back) return mk(ST_WARN, "cell: LOW max %d mV, no replug seen", r.maxMv);
+  if (r.maxMv < 0) return mk(ST_PASS, "cell: LOW %lus, HIGH again", (unsigned long)(r.offMs / 1000));
+  return mk(ST_PASS, "cell: LOW max %d mV %lus, HIGH again", r.maxMv, (unsigned long)(r.offMs / 1000));
+}
+
+static int rank(Status s) {
+  switch (s) {
+    case ST_FAIL: return 5;
+    case ST_WARN: return 4;
+    case ST_PASS: return 3;
+    case ST_INFO: return 2;
+    case ST_SKIP: return 1;
+    default: return 0;
+  }
+}
+Status worse(Status a, Status b) { return rank(a) >= rank(b) ? a : b; }
+
+Verdict evalRailOffIo(uint8_t rev, uint32_t vccSwMv, bool sdaHigh, bool sclHigh, bool oledAck) {
+  const char *sda = sdaHigh ? "hi" : "lo", *scl = sclHigh ? "hi" : "lo";
+  if (!revPullupsOnVccSw(rev))
+    return mk(ST_INFO, "off: VCC_SW %lu mV, %s/%s, OLED %s (back-powered)", (unsigned long)vccSwMv, sda, scl,
+              oledAck ? "ACK" : "-");
+  if (vccSwMv >= kVccSwOffV45MaxMv)
+    return mk(ST_FAIL, "off: VCC_SW %lu mV >= %lu (back-powered)", (unsigned long)vccSwMv,
+              (unsigned long)kVccSwOffV45MaxMv);
+  if (sdaHigh || sclHigh) return mk(ST_FAIL, "off: SDA %s SCL %s HIGH (pull-up on 3V3?)", sda, scl);
+  return mk(ST_PASS, "off: VCC_SW %lu mV, SDA/SCL lo%s", (unsigned long)vccSwMv, oledAck ? ", OLED ACK?" : "");
+}
+
 Tally tally(const Result *r, int n) {
   Tally t = {0, 0, 0, 0, 0};
   for (int i = 0; i < n; i++) {

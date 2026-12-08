@@ -10,7 +10,7 @@
 // Sources (read-only, 2026-12-03):
 //   TaleLight-nextgen  talelight/firmware/include/constants.h  (FW 3.7.54)
 //   TalkieClockie      talkieclockie/firmware/src/constants.h          (FW 1.9.85)
-//   exmachina-pcb      soundapp/v3, v4, v4.1, v4.2, v4.3 (*.kicad_pcb nets, CHANGES.md)
+//   exmachina-pcb      soundapp/v3 .. v4.5 (*.kicad_pcb nets, CHANGES.md; v4.4/v4.5 added 2026-12-08)
 // ============================================================================
 
 // ── I2S audio: GY-PCM5102 DAC module on J21 -> PAM8403 amp ────────────────
@@ -29,7 +29,8 @@
 // through D1+R22 in ~0.35 ms when driven LOW).
 #define PIN_POWER_CTRL    27
 
-// ── I2C (OLED header). Pull-ups to the ALWAYS-ON 3V3 (VCC), not VCC_SW ─────
+// ── I2C (OLED header). Pull-ups R12 (SDA) / R8 (SCL) 4.7K: to the ALWAYS-ON
+// 3V3 (VCC) on v3-v4.4, to VCC_SW on v4.5 (no rail-off back-powering) ─────
 #define PIN_I2C_SDA       21
 #define PIN_I2C_SCL       14
 #define OLED_I2C_ADDR     0x3C  // SH1106 128x64 (TaleLight)
@@ -41,7 +42,9 @@
 
 // ── Knob push button: /BTN net on J9, active LOW ────────────────────────────
 // GPIO39 is input-only with NO internal pull: needs R10 (v3-v4.1 fitted;
-// v4.2+: bridge JP3 "BTN39 UP"). RTC_GPIO3 -> ext1 deep-sleep wake (all-low).
+// v4.2/v4.3: bridge 2-pad solder jumper JP3 "BTN39 UP"; v4.4: JP3 0R fitted;
+// v4.5: 3-pad JP2 "BTN39", bridge centre + UP).
+// RTC_GPIO3 -> ext1 deep-sleep wake (all-low).
 #define PIN_KNOB_BTN      39
 
 // ── TaleLight extra buttons (active LOW, internal pull-up) ─────────────────
@@ -50,15 +53,25 @@
 #define PIN_BACK_BTN      5
 #define PIN_CONFIRM_BTN   26
 
-// ── Capacitive touch pad: GPIO15 = T3 ───────────────────────────────────────
+// ── Capacitive touch pad: GPIO15 = T3 (v3-v4.4 only) ────────────────────────
 // Classic ESP32: touchRead() DROPS on touch. GPIO15 strap: only silences the
-// ROM boot log if low at reset.
+// ROM boot log if low at reset. v4.5: GPIO15 is the USB-present sense below
+// (R26/D3/J12 removed): the firmware never touchReads it on a v4.5 board.
 #define PIN_TOUCH         15
+
+// ── USB-present sense: GPIO15 (v4.5+) ───────────────────────────────────────
+// R27 100K from /5V (the D32's VBUS, before its B5819) to GPIO15, R28 150K +
+// C17 100n to GND: ~3.0 V with USB in, ~0 V on the cell. Digital input with
+// NO pull (the internal ~45K pull-up would lift a no-USB pin to ~2.2 V).
+// GPIO15 = ADC2_CH3 (voltage readable while Wi-Fi is off), RTC_GPIO13.
+#define PIN_USB_SENSE     15
+#define USB_SENSE_ADC2_CH 3
 
 // ── Digital touch input: /SW net on J10 [1 GND, 2 VCC_SW, 3 /SW] ───────────
 // TTP223 module OUT, ACTIVE HIGH (module default). Input-only, no internal
 // pull: v3-v4.1 R9 10K pull-up fitted (an unplugged module reads HIGH =
-// "pressed"); v4.2+: JP1 "SW34 UP" / JP2 "SW34 DN" (both open as shipped).
+// "pressed"); v4.2-v4.4: JP1 "SW34 UP" / JP2 "SW34 DN" (open as shipped; 0R DNP on v4.4);
+// v4.5: 3-pad JP1 "SW34" (centre = pin; centre+DN or none for a TTP223).
 // Power the module from J22 (always-on 3V3, v4.1+) for deep-sleep wake;
 // J10.2 is VCC_SW (off in deep sleep). RTC_GPIO4 -> ext0 wake.
 #define PIN_DIGITAL_IN    34
@@ -85,14 +98,16 @@
 #define PIN_XTAL_N        33
 
 // ── Not on any GPIO ─────────────────────────────────────────────────────────
-// USB 5V (net /5V) feeds the D32's charger/regulator only: no GPIO senses it,
-// so "USB present" cannot be measured; a reading near 4.2 V with no cell
-// usually means the charger output (see the battery test).
+// USB 5V (net /5V) feeds the D32's charger/regulator only on v3-v4.4: no GPIO
+// senses it there, so "USB present" cannot be measured; a reading near 4.2 V
+// with no cell usually means the charger output (see the battery test).
+// v4.5: sensed on GPIO15 (PIN_USB_SENSE, `usb` test).
 // VCC_SW / VBAT_SW have no ADC divider. 1.2.3: VCC_SW is still readable
 // through R6 (10K VCC_SW -> SD_MISO = GPIO36 = ADC1_CH0) while SPI is idle;
 // the rail test judges the rail on that. VBAT_SW: only through the LEDs.
-// I2C: R12/R8 on 3V3 + OLED on VCC_SW back-power VCC_SW (~1.1-1.2 V) with
-// the rail off (README "Rail-off back-powering").
+// I2C, v3-v4.4: R12/R8 on 3V3 + OLED on VCC_SW back-power VCC_SW (~1.1-1.2 V)
+// with the rail off (README "Rail-off back-powering"). v4.5: R12/R8 on
+// VCC_SW, so rail-off VCC_SW < 0.1 V and SDA/SCL ~0 V are PASS criteria.
 
 // ============================================================================
 // Per-revision notes (what the test firmware has to know)
@@ -110,7 +125,12 @@
 //      amp SHDN and DAC XSMT muted while the rail ramps; FW must start I2S
 //      silence within ~100 ms of POWER_CTRL high and stop I2S / drive
 //      POWER_CTRL LOW >= 1 ms before cutting. Expect NO clicks.
-// v4.4 in progress (card "soundapp PCB v4.4"); not on main when this was
-//      written: assumed to keep the v4.3 GPIO map. Update this file if it
-//      moves a pin.
+// v4.4 ("AudioApp 4.4", ordered, frozen) v4.3 GPIO map. JP1-JP4 are 0805 0R
+//      positions: JP3 BTN39 UP fitted by JLC (knob pull-up), JP1/JP2/JP4 DNP.
+// v4.5 ("AudioApp 4.5", soundapp/v4.5/CHANGES.md) same GPIO map; R8/R12 I2C
+//      pull-ups on VCC_SW; pull select = one bottom 3-pad SOLDER jumper per
+//      pin (amended before ordering, PR #20): JP1 SW34, JP2 BTN39, centre =
+//      pin, UP side -> 10K -> VCC, DN side -> 10K -> GND, none fitted by JLC:
+//      bridge JP2 centre+UP by hand on TaleLight knob boards, never all three
+//      pads; GPIO15 = USB-present sense (native touch gone).
 // ============================================================================

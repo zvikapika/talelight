@@ -12,6 +12,8 @@
 #include <soc/gpio_periph.h>
 #include <soc/io_mux_reg.h>
 #include <initializer_list>
+#include <Preferences.h>
+#include <driver/gpio.h>
 
 using namespace hwt;
 
@@ -101,6 +103,193 @@ static int readSclMv() {
   return (int)esp_adc_cal_raw_to_voltage((sum + ok / 2) / ok, &chars);
 }
 
+// 1.3.0: VCC_SW on the 0 dB range (0 .. ~950 mV) for the v4.5 rail-off
+// criterion (< 100 mV): the 12 dB range's calibration floor is ~140 mV.
+// raw 0 -> 0 mV; otherwise the calibrated value (its floor is ~75 mV);
+// clipped -> 1100. readVccSwMv() puts the channel back to 12 dB itself.
+static uint32_t readVccSwLowMv() {
+  static esp_adc_cal_characteristics_t chars;
+  static bool init = false;
+  if (!init) {
+    adc1_config_width(ADC_WIDTH_BIT_12);
+    esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_0, ADC_WIDTH_BIT_12, 1100, &chars);
+    init = true;
+  }
+  adc1_config_channel_atten(ADC1_CHANNEL_0, ADC_ATTEN_DB_0);
+  uint32_t sum = 0;
+  for (int i = 0; i < 32; i++) {
+    int r = adc1_get_raw(ADC1_CHANNEL_0);
+    sum += r > 0 ? (uint32_t)r : 0;
+  }
+  const uint32_t raw = (sum + 16) / 32;
+  adc1_config_channel_atten(ADC1_CHANNEL_0, ADC_ATTEN_DB_12);
+  if (raw == 0) return 0;
+  if (raw >= 4090) return 1100;
+  return esp_adc_cal_raw_to_voltage(raw, &chars);
+}
+
+// ── USB-present sense, GPIO15 (v4.5+) ──────────────────────────────────────
+// Input with NO pull: GPIO15 (MTDO) comes out of reset with its pull-up on,
+// and the ~45K pull-up against R28 150K || (R27 + the D32's R5) would read
+// ~2.2 V with no USB (v4.5 CHANGES section 3).
+static void usbPinInput() {
+  pinMode(PIN_USB_SENSE, INPUT);
+  gpio_pullup_dis((gpio_num_t)PIN_USB_SENSE);
+  gpio_pulldown_dis((gpio_num_t)PIN_USB_SENSE);
+}
+
+int readGpio15Mv() {
+  static esp_adc_cal_characteristics_t chars;
+  static bool init = false;
+  if (!init) {
+    esp_adc_cal_characterize(ADC_UNIT_2, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12, 1100, &chars);
+    init = true;
+  }
+  adc2_config_channel_atten((adc2_channel_t)USB_SENSE_ADC2_CH, ADC_ATTEN_DB_12);
+  uint32_t sum = 0;
+  int ok = 0;
+  for (int i = 0; i < 16; i++) {
+    int r = 0;
+    if (adc2_get_raw((adc2_channel_t)USB_SENSE_ADC2_CH, ADC_WIDTH_BIT_12, &r) == ESP_OK) { sum += r; ok++; }
+  }
+  usbPinInput();
+  if (!ok) return -1;
+  const uint32_t raw = (sum + ok / 2) / ok;
+  return raw ? (int)esp_adc_cal_raw_to_voltage(raw, &chars) : 0;
+}
+
+static const char *kUsbKey = "usbres";   // NVS (namespace "hwtest"): "<status>|<text>"
+static void usbSave(Status s, const char *txt) {
+  Preferences p;
+  if (!p.begin("hwtest", false)) return;
+  char b[80];
+  snprintf(b, sizeof b, "%u|%s", (unsigned)s, txt);
+  p.putString(kUsbKey, b);
+  p.end();
+}
+static void usbClear() {
+  Preferences p;
+  if (!p.begin("hwtest", false)) return;
+  if (p.isKey(kUsbKey)) p.remove(kUsbKey);
+  p.end();
+}
+
+void usbFinishPending(uint8_t idx) {
+  Preferences p;
+  if (!p.begin("hwtest", true)) return;   // namespace absent (fresh board)
+  String v = p.isKey(kUsbKey) ? p.getString(kUsbKey, "") : String("");
+  p.end();
+  if (!v.length()) return;
+  usbClear();
+  const char *bar = strchr(v.c_str(), '|');
+  const int st = atoi(v.c_str());
+  gCurTest = idx;
+  con("\n== usb (cell-only check, finished before this boot):\n");
+  report(st >= ST_PASS && st <= ST_INFO ? (Status)st : ST_FAIL, "%s", bar ? bar + 1 : "?");
+  gCurTest = kNoTest;
+}
+
+// Cell-only phase: the operator unplugs USB, waits, plugs it back in. The
+// console is dead meanwhile (the CH340 hangs off USB); the board runs on the
+// cell and samples GPIO15 every 20 ms. Samples are committed to the verdict
+// only kUsbSettleMs after the unplug (VBUS bleeds down through the D32's
+// R5 100K) and 100 ms late, so the replug edge itself is never judged.
+static UsbOffRun usbCellOnlyRun() {
+  UsbOffRun r = {false, 0, -1, 0, false};
+  static const int kLag = 5;   // 5 x 20 ms
+  int pendMv[kLag], pendHi[kLag];
+  uint32_t pendAt[kLag];
+  int nPend = 0, backRun = 0;
+  const uint32_t t0 = millis();
+  uint32_t offAt = 0;
+  for (;;) {
+    const uint32_t now = millis();
+    const bool hi = digitalRead(PIN_USB_SENSE);
+    const int mv = readGpio15Mv();
+    const bool unplugged = !hi || (mv >= 0 && mv < kUsbUnplugMv);
+    if (!r.seen) {
+      if (unplugged) { r.seen = true; offAt = now; }
+      else if (now - t0 > 30000) break;   // never unplugged
+    }
+    if (r.seen) {
+      if (!unplugged) {
+        if (++backRun >= kLag) { r.back = true; break; }   // HIGH for 100 ms: plugged back in
+      } else {
+        backRun = 0;
+        r.offMs = now - offAt;
+        if (nPend == kLag) {   // commit the oldest sample
+          if (pendAt[0] - offAt >= kUsbSettleMs) {
+            if (pendMv[0] > r.maxMv) r.maxMv = pendMv[0];
+            r.highs += pendHi[0];
+          }
+          for (int i = 1; i < kLag; i++) { pendMv[i - 1] = pendMv[i]; pendHi[i - 1] = pendHi[i]; pendAt[i - 1] = pendAt[i]; }
+          nPend--;
+        }
+        pendMv[nPend] = mv;
+        pendHi[nPend] = hi;
+        pendAt[nPend] = now;
+        nPend++;
+        if (r.offMs > 120000) break;   // no replug within 2 min
+      }
+    }
+    delay(20);
+  }
+  return r;
+}
+
+void tUsb() {
+  if (!revHasUsbSense(gSet.board)) {
+    report(ST_SKIP, "board %s: no USB sense (GPIO15 = touch pad)", boardName(gSet.board));
+    return;
+  }
+  usbPinInput();
+  delay(50);   // C17 100n: tau 6 ms with USB (60K), ~9 ms without (86K) after the reset-default pull-up
+  const int n = 50;
+  int highs = 0;
+  for (int i = 0; i < n; i++) {
+    highs += digitalRead(PIN_USB_SENSE);
+    delay(1);
+  }
+  const int mv = readGpio15Mv();
+  con("  GPIO15 (input, no pull): %d/%d HIGH, %d mV. R27 100K / R28 150K from /5V: ~3000 mV with USB.\n", highs, n, mv);
+  const Verdict in = evalUsbPresent(highs, n, mv);
+  con("  USB in (this console runs over it): %s  %s\n", statusName(in.status), in.text);
+  if (gAutoOnly || gRun.mode == RUN_ALL) {
+    if (!gAutoOnly) con("  Cell-only check: run `usb` on its own (unplugging USB can reset the board via the monitor).\n");
+    report(in.status, "%s", in.text);
+    return;
+  }
+  uint32_t lo;
+  const uint32_t vb = vbatPeakMv(&lo);
+  if (cellMissing(vb)) {
+    con("  No 18650 cell (VBAT %lu mV): the cell-only check needs one (unplugging would power the board off).\n",
+        (unsigned long)vb);
+    report(in.status, "%.42s; cell: no cell", in.text);
+    return;
+  }
+  con("  Cell-only check (v4.5 B3): after `y`, UNPLUG the USB cable, wait ~8 s, plug it back in.\n"
+      "  The board keeps sampling GPIO15 on the cell (expect < 300 mV). The console is gone meanwhile. If your\n"
+      "  monitor resets the board when it reconnects, the result prints at the next boot (kept in NVS).\n");
+  if (askYN("Unplug USB now?") != ANS_YES) {
+    report(in.status, "%.42s; cell: skipped", in.text);
+    return;
+  }
+  usbSave(ST_FAIL, "reset while USB was unplugged (cell? brownout?)");   // overwritten below
+  Serial.flush();
+  const UsbOffRun r = usbCellOnlyRun();
+  const Verdict off = evalUsbAbsent(r);
+  char txt[96];
+  snprintf(txt, sizeof txt, "in %s %d mV; %s", highs == n ? "HIGH" : highs == 0 ? "LOW" : "unstable", mv, off.text);
+  const Status s = worse(in.status, off.status);
+  usbSave(s, txt);
+  delay(1500);   // USB re-enumerates; give the monitor a moment
+  while (Serial.available()) Serial.read();   // RX floated while the CH340 was unpowered
+  con("\n  cell-only: unplug %s, off %lu ms, max %d mV after %lu ms, %d HIGH samples, %s\n", r.seen ? "seen" : "NOT seen",
+      (unsigned long)r.offMs, r.maxMv, (unsigned long)kUsbSettleMs, r.highs, r.back ? "HIGH again on replug" : "no replug seen");
+  report(s, "%s", txt);
+  usbClear();
+}
+
 uint32_t vbatPeakMv(uint32_t *minOut) {
   uint32_t hi = 0, lo = 0xFFFFFFFF;
   for (int i = 0; i < 20; i++) {
@@ -123,7 +312,14 @@ void tBattery() {
   static const char *kCal[] = {"eFuse Vref", "eFuse two-point", "default Vref"};
   con("  VBAT %lu mV (raw %lu, cal %s), rail off\n", (unsigned long)mv, (unsigned long)raw,
       ct >= 0 && ct <= 2 ? kCal[ct] : "?");
-  con("  USB 5V: not sensed on this board (no GPIO on /5V)\n");
+  if (revHasUsbSense(gSet.board)) {
+    usbPinInput();
+    delay(50);   // C17 was charged by the reset-default pull-up: tau ~9 ms through R28 || (R27 + R5)
+    const bool hi = digitalRead(PIN_USB_SENSE);
+    con("  USB 5V: GPIO15 sense %s (%d mV); `usb` tests it\n", hi ? "HIGH = USB in" : "LOW = no USB", readGpio15Mv());
+  } else {
+    con("  USB 5V: not sensed on board %s (no GPIO on /5V before v4.5)\n", boardName(gSet.board));
+  }
   // 1.2.0: a single read can catch a dip of the no-cell charger output; judge
   // "no cell" on the peak of 20 reads (a cell never reads above ~4.25 V).
   uint32_t lo, peak = vbatPeakMv(&lo);
@@ -162,6 +358,8 @@ static bool profileHasOled() { return gSet.profile == PROF_TALELIGHT; }
 // OLED runs on that. The lines then sit between VCC_SW and 3V3, near the
 // ESP32's VIH, so their rail-off digital level means nothing: the pull-up
 // check and the OLED probe run with the rail ON; rail-off levels are INFO.
+// v4.5: R12/R8 go to VCC_SW. Nothing feeds the rail when it is off, so
+// VCC_SW < 100 mV and SDA/SCL LOW are PASS criteria (evalRailOffIo).
 void i2cRelease() {
   if (sWire) {   // release the pins from the I2C peripheral first
     Wire.end();
@@ -176,18 +374,31 @@ static const uint32_t kI2cSettleMs = 1000;   // after rail on: OLED POR + the US
 // VCC_SW through R6: fully on reads ~3100 (ADC clips); back-powered rail-off
 // ~1200 on the v4.2 bench board (2700 with the SD pins driven HIGH).
 static const uint32_t kVccSwOnMinMv = 2800, kVccSwOffMaxMv = 2800;
+// v4.5: after rail off, VCC_SW only bleeds down through its loads (OLED, DAC
+// module, SD card): wait up to this long for it to fall below 100 mV.
+static const uint32_t kVccSwDecayMaxMs = 5000;
 
 struct RailOffIo {
-  uint32_t vccSwMv;
+  uint32_t vccSwMv;   // v4.5: the 0 dB reading (readVccSwLowMv), else the 12 dB one
+  uint32_t decayMs;   // v4.5: time until VCC_SW < 100 mV (or the budget)
   int sclMv;
   bool sda, scl, oled;
 };
 static RailOffIo railOffIo() {
   RailOffIo r;
   i2cRelease();
-  for (uint8_t p : {PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK}) pinMode(p, INPUT);   // nothing else feeding VCC_SW
+  // nothing else feeding VCC_SW (SD pins; encoder pins: a module's own pull-ups may sit on J9's supply)
+  for (uint8_t p : {PIN_SD_MOSI, PIN_SD_CS, PIN_SD_CLK, PIN_ENC_A, PIN_ENC_B}) pinMode(p, INPUT);
   delay(50);
-  r.vccSwMv = readVccSwMv();
+  r.decayMs = 0;
+  if (revPullupsOnVccSw(gSet.board)) {
+    const uint32_t t0 = millis();
+    while ((r.vccSwMv = readVccSwLowMv()) >= kVccSwOffV45MaxMv && millis() - t0 < kVccSwDecayMaxMs) delay(20);
+    r.decayMs = millis() - t0 + 50;
+    if (r.vccSwMv >= 1100) r.vccSwMv = readVccSwMv();   // 0 dB range clipped: read it on 12 dB
+  } else {
+    r.vccSwMv = readVccSwMv();
+  }
   r.sda = digitalRead(PIN_I2C_SDA);
   r.scl = digitalRead(PIN_I2C_SCL);
   r.sclMv = readSclMv();
@@ -196,10 +407,18 @@ static RailOffIo railOffIo() {
   return r;
 }
 static void printRailOffIo(const RailOffIo &r) {
+  if (revPullupsOnVccSw(gSet.board)) {
+    con("  rail OFF (v4.5, pull-ups on VCC_SW): VCC_SW %lu mV (R6/GPIO36, 0 dB range, %lu ms after off), SDA %s, SCL %s "
+        "(%d mV), OLED 0x3C %s\n",
+        (unsigned long)r.vccSwMv, (unsigned long)r.decayMs, r.sda ? "HIGH" : "LOW", r.scl ? "HIGH" : "LOW", r.sclMv,
+        r.oled ? "answers" : "silent");
+    if (r.oled) con("  INFO OLED answered the rail-off probe (Wire's internal pull-ups feed the bus while it runs)\n");
+    return;
+  }
   con("  INFO rail OFF: VCC_SW %lu mV (R6/GPIO36), SDA %s, SCL %s (%d mV), OLED 0x3C %s\n",
       (unsigned long)r.vccSwMv, r.sda ? "HIGH" : "LOW", r.scl ? "HIGH" : "LOW", r.sclMv, r.oled ? "answers" : "silent");
   if (r.oled || r.vccSwMv >= 300)
-    con("  INFO VCC_SW back-powered via I/O (3V3 -> R12/R8 4.7K -> SDA/SCL -> OLED -> VCC_SW): expected\n");
+    con("  INFO VCC_SW back-powered via I/O (3V3 -> R12/R8 4.7K -> SDA/SCL -> OLED -> VCC_SW): expected before v4.5\n");
 }
 
 // ── rail ────────────────────────────────────────────────────────────────────
@@ -217,16 +436,25 @@ void tRail() {
   bool oledOn = i2cProbe(OLED_I2C_ADDR);
   con("  VBAT rail off %lu mV, rail on %lu mV (sag %ld mV)\n", (unsigned long)mvOff, (unsigned long)mvOn,
       (long)mvOff - (long)mvOn);
-  con("  VCC_SW (R6/GPIO36): rail off %lu mV, rail on %lu mV\n", (unsigned long)off.vccSwMv, (unsigned long)swOn);
+  const bool v45 = revPullupsOnVccSw(gSet.board);
+  con("  VCC_SW (R6/GPIO36): rail off %lu mV%s, rail on %lu mV\n", (unsigned long)off.vccSwMv,
+      v45 ? " (0 dB range; v4.5 limit < 100)" : "", (unsigned long)swOn);
   con("  OLED 0x3C answers: rail off %s, rail on %s\n", off.oled ? "YES" : "no", oledOn ? "YES" : "no");
-  if (off.oled) con("  INFO OLED answers with the rail off: back-powered via I/O (SDA/SCL pull-ups on the always-on 3V3)\n");
+  if (off.oled && !v45)
+    con("  INFO OLED answers with the rail off: back-powered via I/O (SDA/SCL pull-ups on the always-on 3V3)\n");
   // 1.2.3: the rail is judged on VCC_SW itself. Rail-off VCC_SW is not 0 on
-  // a healthy board (fed through SDA/SCL and the OLED, ~1.2 V on the v4.2
-  // bench board), but stays well below the switched-on rail.
+  // a v3-v4.4 board (fed through SDA/SCL and the OLED, ~1.2 V on the v4.2
+  // bench board), but stays well below the switched-on rail. 1.3.0, v4.5:
+  // the pull-ups moved to VCC_SW, so rail-off VCC_SW must be < 100 mV.
   Status autoSt;
   const char *autoTxt;
   if (swOn < kVccSwOnMinMv) { autoSt = ST_FAIL; autoTxt = "VCC_SW does not come up"; }
-  else if (off.vccSwMv >= kVccSwOffMaxMv) { autoSt = ST_FAIL; autoTxt = "VCC_SW stays up with the rail off (Q3?)"; }
+  else if (!v45 && off.vccSwMv >= kVccSwOffMaxMv) { autoSt = ST_FAIL; autoTxt = "VCC_SW stays up with the rail off (Q3?)"; }
+  else if (v45 && off.vccSwMv >= kVccSwOffV45MaxMv) {
+    autoSt = ST_FAIL;
+    autoTxt = off.vccSwMv >= kVccSwOffMaxMv ? "VCC_SW stays up with the rail off (Q3?)" : "rail off: VCC_SW >= 100 mV (fed)";
+  }
+  else if (v45) { autoSt = ST_PASS; autoTxt = "VCC_SW follows rail; off < 100 mV"; }
   else { autoSt = ST_PASS; autoTxt = off.oled ? "VCC_SW follows rail; off: OLED back-powered" : "VCC_SW follows rail"; }
   if (profileHasOled() && !oledOn && autoSt == ST_PASS) { autoSt = ST_WARN; autoTxt = "VCC_SW ok, OLED silent"; }
   Status humSt = ST_SKIP;
@@ -256,6 +484,8 @@ void tI2c() {
   railOff();
   const RailOffIo off = railOffIo();
   printRailOffIo(off);
+  // 1.3.0: v4.5 judges the rail-off picture (VCC_SW < 100 mV, SDA/SCL LOW); before v4.5 it is INFO.
+  const Verdict offV = evalRailOffIo(gSet.board, off.vccSwMv, off.sda, off.scl, off.oled);
   railOn(false);
   delay(kI2cSettleMs);
   i2cRelease();
@@ -276,11 +506,15 @@ void tI2c() {
   }
   con("  rail ON: VCC_SW %lu mV, idle levels SDA %s SCL %s; %d device(s): %s\n", (unsigned long)vOn,
       sdaHi ? "HIGH" : "LOW", sclHi ? "HIGH" : "LOW", n, n ? found : "none");
+  // printed after the rail-on part: output in the ~0.3 s USB drop at rail on is lost
+  if (offV.status != ST_INFO) con("  rail OFF verdict (v4.5): %s  %s\n", statusName(offV.status), offV.text);
   if (!sdaHi || !sclHi) {
     report(ST_FAIL, "rail on: SDA %s SCL %s idle (pull-up missing / line shorted)", sdaHi ? "hi" : "LOW",
            sclHi ? "hi" : "LOW");
   } else if (profileHasOled() && !oled) {
     report(ST_FAIL, "OLED 0x3C missing (rail on); found: %s", n ? found : "none");
+  } else if (offV.status == ST_FAIL) {
+    report(ST_FAIL, "%s", offV.text);
   } else {
     report(ST_PASS, "pull-ups ok (rail on); %s; off: %s/%s %lumV", n ? found : "no devices",
            off.sda ? "hi" : "lo", off.scl ? "hi" : "lo", (unsigned long)off.vccSwMv);
@@ -371,15 +605,21 @@ void backpowerDiag() {
   con("  rail ON (1 s): VCC_SW %lu mV, SCL %d mV\n", (unsigned long)readVccSwMv(), readSclMv());
   railOff();
   const uint32_t t0 = millis();
-  for (uint32_t at : {2u, 20u, 50u, 100u, 300u, 1000u, 3000u}) {
+  const bool v45 = revPullupsOnVccSw(gSet.board);
+  for (uint32_t at : {2u, 20u, 50u, 100u, 300u, 1000u, 3000u, 5000u}) {
     while (millis() - t0 < at) delay(1);
     const uint32_t v = readVccSwMv();
     const bool sda = digitalRead(PIN_I2C_SDA), scl = digitalRead(PIN_I2C_SCL);
-    con("  off +%4lu ms: VCC_SW %4lu mV  SDA %s SCL %s (%d mV)\n", (unsigned long)at, (unsigned long)v, sda ? "H" : "L",
-        scl ? "H" : "L", readSclMv());
+    char lo[24] = "";
+    if (v45) snprintf(lo, sizeof lo, " (0 dB: %lu mV)", (unsigned long)readVccSwLowMv());
+    con("  off +%4lu ms: VCC_SW %4lu mV%s  SDA %s SCL %s (%d mV)\n", (unsigned long)at, (unsigned long)v, lo,
+        sda ? "H" : "L", scl ? "H" : "L", readSclMv());
   }
   bpRow("after rail on/off, released");
   bpReleaseAll();
+  if (v45)
+    con("  v4.5 (R8/R12 on VCC_SW): rail off, VCC_SW should fall below 100 mV and stay there with every pin\n"
+        "  released; SDA/SCL read L. A row that lifts it names the pin group feeding the rail.\n");
 }
 
 // ── 32.768 kHz crystal ──────────────────────────────────────────────────────

@@ -102,6 +102,7 @@ void tSleepKnob() {
   pinMode(PIN_KNOB_BTN, INPUT);
   delay(5);
   if (!digitalRead(PIN_KNOB_BTN)) {
+    con("  pull-up on board %s: %s\n", boardName(gSet.board), knobPullHint(gSet.board));
     report(ST_FAIL, "GPIO39 LOW before sleep (pressed / no pull-up): can't arm ext1");
     return;
   }
@@ -111,6 +112,11 @@ void tSleepKnob() {
 }
 
 void tSleepTouch() {
+  // 1.3.0: never touchRead GPIO15 on v4.5 (it is the USB sense there).
+  if (!revHasTouchPad(gSet.board)) {
+    report(ST_SKIP, "board %s: no touch pad; TTP223 wake = sleep_din", boardName(gSet.board));
+    return;
+  }
   // Best effort, like the products: on classic ESP32 the Arduino 3.3 core
   // ignores the threshold argument and wakes ~1.5 % below the reading of the
   // FIRST touchRead() of the boot (its benchmark).
