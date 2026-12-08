@@ -69,9 +69,11 @@ Releases: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has t
 PCB order files and the prebuilt test firmware 1.1.0 (v1.1 had test firmware 1.0.2).
 [v1.3](https://github.com/zvikapika/talelight/releases/tag/v1.3) added only the test firmware 1.2.1,
 [v1.4](https://github.com/zvikapika/talelight/releases/tag/v1.4) only the test firmware 1.2.2,
-[v1.5](https://github.com/zvikapika/talelight/releases/tag/v1.5) only the test firmware 1.2.3, and
-[v1.6](https://github.com/zvikapika/talelight/releases/tag/v1.6) (current) only the test firmware 1.3.0; take the
-print bundle and PCB files from v1.2. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.2-v1.6.
+[v1.5](https://github.com/zvikapika/talelight/releases/tag/v1.5) only the test firmware 1.2.3,
+[v1.6](https://github.com/zvikapika/talelight/releases/tag/v1.6) only the test firmware 1.3.0, and
+[v1.7](https://github.com/zvikapika/talelight/releases/tag/v1.7) (current) only the test firmware 1.4.0 (board v4.5
+final profile: sleep-level, sleep-wake, mute and battery-protection checks); take the
+print bundle and PCB files from v1.2. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.2-v1.7.
 
 ## Status, at the time of writing (December 2026)
 

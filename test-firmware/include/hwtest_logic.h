@@ -134,13 +134,104 @@ enum PullFit : uint8_t {
   PULL_SOLDER_JP,  // v4.2, v4.3: JP1-JP4 bottom 2-pad solder jumpers (JP1 SW34 UP, JP2 SW34 DN,
                    //   JP3 BTN39 UP, JP4 BTN39 DN), all open as shipped
   PULL_0R_JP,      // v4.4: JP1-JP4 0805 0R positions, JP3 (BTN39 UP) fitted by JLC
-  PULL_SOLDER_3PAD,  // v4.5 (amended, PR #20): one bottom 3-pad jumper per pin, JP1 = SW34,
-                     //   JP2 = BTN39; centre = pin, UP side -> 10K -> VCC, DN side -> 10K -> GND; open
+  PULL_SOLDER_3PAD,  // v4.5: one bottom 3-pad jumper per pin, JP1 = SW34, JP2 = BTN39; centre = pin,
+                     //   UP side -> 10K -> VCC, DN side -> 10K -> GND. Amendment 2 (final, ordered):
+                     //   JP2 factory-bridged centre+UP by a cuttable copper neck, JP1 open
 };
 PullFit revPullFit(uint8_t rev);
 // One-line operator hints: what gives GPIO39 (knob) / GPIO34 (TTP223) its level.
 const char *knobPullHint(uint8_t rev);
 const char *dinPullHint(uint8_t rev);
+
+// ── 1.4.0: more per-revision rules ──────────────────────────────────────────
+// v4.5 amendment 2: JP5 TOUCH PWR on J10 pin 2 (/TOUCH_PWR, silk "TOUCH34_PWR"),
+// factory-bridged centre + VCC (pad labels VCC_SW / TOUCH34_PWR / VCC): the
+// TTP223 runs from the always-on 3V3 and works with the rail off.
+bool revTouchPwrJumper(uint8_t rev);   // v4.5+
+// J10 pin 2 (the TTP223 supply) is on with the rail off, as shipped: v4.5+
+// (JP5 = VCC). Up to v4.4 J10.2 is VCC_SW (the module must be wired to J22).
+bool revTtpAlwaysOn(uint8_t rev);
+const char *ttpPowerHint(uint8_t rev);  // one line: where the TTP223 gets its supply
+bool revAmpOnBoard(uint8_t rev);        // v4.3+: PAM8403 U4 on the board + /MUTE_N RC
+bool revHasProtection(uint8_t rev);     // v4.4+: DW01A U5 + FS8205A Q5 cell protection
+// PAM8403 gain: 20 dB (v3-v4.3: R17/R18 10K) or 13 dB (v4.4+: 47K). The
+// products compensate a 13 dB board with ampGainDb 13 = x 65/28 (+7.32 dB).
+uint8_t revAmpGainDb(uint8_t rev);
+float ampGainComp(uint8_t rev);         // 1.0 or 65/28
+static const int kAmpGain13Num = 65, kAmpGain13Den = 28;
+
+// ── 1.4.0: rail-off ("sleep") levels of GPIO39 / GPIO34 / VCC_SW (S1) ─────
+// ESP32 input thresholds: VIL 0.25 x VDD, VIH 0.75 x VDD. Between them a
+// pin's level is undefined (an ext0/ext1 wake source there can fire at
+// once or never). VDD is the D32's 3V3, taken as nominal (not measurable).
+static const int kVddNomMv = 3300;
+enum LevelBand : uint8_t { LB_LOW = 0, LB_MID, LB_HIGH };
+LevelBand levelBand(int mv, int vddMv);
+const char *bandName(LevelBand b);   // "LO" / "MID" / "HI"
+struct SleepLevels {
+  int g39Mv, g34Mv;          // ADC1 (12 dB), rail off, pins parked
+  int g39Highs, g34Highs;    // digital HIGH samples of n
+  int n;
+  int vccSwMv;               // R6 / GPIO36 (v4.5: 0 dB range)
+};
+// knobExpected: TaleLight profile (a knob on J9 that must wake the device).
+// PASS: GPIO39 HIGH (knob idle, wake armable), GPIO34 LOW (TTP223 idle),
+// v4.5: VCC_SW < 100 mV. WARN otherwise; `why` gets the first reason
+// (S1 knob-wake risk, JP5/TTP223 power, ext0 instant wake, fed VCC_SW).
+// Before v4.5 a GPIO34 that floats with the rail off is expected (J10.2 =
+// VCC_SW) and VCC_SW is back-powered: neither is judged.
+Verdict evalSleepLevels(uint8_t rev, bool knobExpected, const SleepLevels &l, char *why, size_t whyLen);
+
+// ── 1.4.0: the `sleep` test (ext1 knob + ext0 TTP223 armed together) ──────
+enum WakeCause : uint8_t { WC_UNDEF = 0, WC_TIMER, WC_EXT0, WC_EXT1, WC_OTHER };
+enum WakeExpect : uint8_t { WE_QUIET = 0, WE_KNOB, WE_TOUCH };
+static const int32_t kWakeLoopMs = 1000;     // an ext wake sooner than this after sleep entry = wake-loop
+static const uint32_t kQuietSleepMs = 5000;  // the quiet round: timer only, nobody touches anything
+Verdict evalWake(WakeExpect e, WakeCause c, int64_t sleptMs, uint32_t timerMs);
+
+// ── 1.4.0: `mute` -- the rail-on/off sequence against the /MUTE_N RC (v4.3+) ──
+// /MUTE_N (TP7) itself has no GPIO; what the MCU can time is POWER_CTRL,
+// the I2S start/stop and VCC_SW (R6 -> GPIO36). The RC un-mutes SHDN 26-58
+// ms after POWER_CTRL is fully on (v4.4 review N5: MUTE_N starts at
+// 0.3-0.45 V after the PWM ramp) and XSMT later; it mutes ~0.35 ms after
+// POWER_CTRL goes LOW (D1 + R22).
+static const int32_t kShdnEarliestMs = 26;   // earliest un-mute after fully on
+static const int32_t kI2sMarginMs = 6;       // I2S silence wanted >= this before it
+static const uint32_t kVccSwUpMv = 2800;
+struct MuteTiming {
+  bool vccUp;               // VCC_SW reached kVccSwUpMv
+  int32_t vccUpMs;          // when, relative to POWER_CTRL fully on (negative = during the ramp)
+  int32_t i2sAfterFullMs;   // I2S silence start, relative to fully on (-1 = not started)
+  int32_t stopToLowMs;      // I2S stopped -> POWER_CTRL LOW (rail-off order)
+  int vccSwOff1msMv;        // VCC_SW 1 ms after POWER_CTRL LOW (-1 = not sampled)
+};
+Verdict evalMute(uint8_t rev, const MuteTiming &m);
+
+// ── 1.4.0: battery protection gates (v4.4 review G1-G3, v4.5 review S5) ───
+// DW01A (PUOLOP) thresholds, from the datasheet (v4.4 CHANGES section 2).
+static const uint32_t kOdCutMinMv = 2400, kOdCutMaxMv = 2600;   // over-discharge cut
+static const uint32_t kOdRelMinMv = 2800, kOdRelMaxMv = 3000;   // over-discharge release
+static const uint32_t kOcMinMv = 130, kOcMaxMv = 170;           // over-current, across Q5
+static const int kG1MinTries = 10;
+// G1: cell (re)inserted with the board attached, no USB: it must boot every
+// time. cellBoots = power-on boots the firmware saw without USB. When the
+// board cannot sense USB (before v4.5) the count also holds the boot(s) of
+// plugging USB back / opening the monitor: up to 2 extra are allowed.
+Verdict evalG1(long insertions, uint32_t cellBoots, bool usbSensed);
+// G2: no DW01A trip under the worst normal load (100 % volume, LEDs at the
+// product maximum, Wi-Fi) at 4.2 / 3.6 / 3.3 V, and over 200 hard rail-ons.
+enum G2Kind : uint8_t { G2K_LOAD = 1, G2K_RAIL = 2 };
+enum G2State : uint8_t { G2_NONE = 0, G2_RUNNING, G2_DONE, G2_USB, G2_LOST, G2_ABORT };
+struct G2Rec {
+  uint8_t kind, state;
+  uint16_t pad;
+  uint32_t target, done;     // LOAD: seconds; RAIL: rail-ons
+  uint32_t vStartMv, vMinMv;
+};
+static const int kG2Slots = 4;   // load at >= 4.0 V, 3.45-4.0 V, < 3.45 V; rail-ons
+int g2Slot(uint8_t kind, uint32_t vStartMv);
+const char *g2SlotName(int slot);
+Verdict evalG2(const G2Rec &r);
 
 // ── USB-present sense on GPIO15 (v4.5+) ────────────────────────────────────
 // R27 100K from the D32's VBUS (/5V) over R28 150K + C17 100n: 3.00 V at

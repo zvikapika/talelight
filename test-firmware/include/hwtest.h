@@ -148,18 +148,45 @@ void tSleepTimer();
 void tSleepDin();
 void tSleepKnob();
 void tSleepTouch();
+// 1.4.0
+void tLevels();   // rail-off GPIO39 / GPIO34 / VCC_SW levels (S1), tests_sleep.cpp
+void tSleep();    // deep sleep with ext1 knob + ext0 TTP223 armed together, tests_sleep.cpp
+void tMute();     // rail-on sequence timing vs the /MUTE_N RC (VCC_SW on GPIO36), tests_audio.cpp
+void tProt();     // battery protection gates G1-G3 (S5), tests_prot.cpp
+// `prot <sub>` sub-commands (g1, g2, g2rail, cut, off, clear); false = unknown
+bool protCommand(const char *sub, const char *arg);
+void protBoot();  // setup(): the armed protection logger's boot hook (G1 count, G2 lost run, cut log)
+void protPoll();  // loop(): the cut logger's VBAT sampling
+// tests_sleep.cpp: rail off, every pin that could feed VCC_SW parked
+void parkPinsRailOff();
+// 1.4.0: ADC1 reading in mV (12 dB) of GPIO 32-39; the pin is put back to a plain digital input.
+int readAdc1PinMv(uint8_t pin);
+uint32_t readVccSwLowMvPub();   // VCC_SW on the 0 dB range (tests_core.cpp readVccSwLowMv)
+// LED strip (tests_io.cpp): every pixel up to expectedLedCount() one colour; LED 1 only.
+void ledsFill(uint32_t rgb);
+void ledsShowFirst(uint32_t rgb);
+// Rail-on trace (1.4.0 `mute`): while set, the ramp loop calls `sample` about
+// every millisecond; railOn records when POWER_CTRL was fully on and when the
+// I2S silence started (esp_timer us).
+struct RailTrace {
+  void (*sample)();
+  int64_t startUs, fullUs, i2sUs;
+};
+extern RailTrace *gRailTrace;
+int64_t railLastOffLowUs();      // esp_timer us when railOff() drove POWER_CTRL LOW
+int64_t railLastI2sStopUs();     // esp_timer us when railOff() stopped I2S (0 = it was not running)
 
 // Wi-Fi credentials typed with `wifi <ssid> <pass>`: RAM only, never printed.
 void wifiSetCreds(const char *ssid, const char *pass);
 bool wifiHaveCreds();
 
 // ── Deep-sleep tests (tests_sleep.cpp) ─────────────────────────────────────
-enum SleepKind : uint8_t { SLEEP_NONE = 0, SLEEP_TIMER, SLEEP_DIN, SLEEP_KNOB, SLEEP_TOUCH };
+enum SleepKind : uint8_t { SLEEP_NONE = 0, SLEEP_TIMER, SLEEP_DIN, SLEEP_KNOB, SLEEP_TOUCH, SLEEP_DUAL };
 
 // Run state in RTC slow memory: survives deep sleep (not a reset/power cut),
 // so `all` continues after the sleep tests and the summary keeps every result.
 enum RunMode : uint8_t { RUN_NONE = 0, RUN_ALL = 1, RUN_AUTO = 2 };
-static const uint32_t kRunMagic = 0x48575431;   // "HWT1"
+static const uint32_t kRunMagic = 0x48575432;   // "HWT2" (1.4.0: layout changed)
 static const int kMaxResults = 36;
 static const uint8_t kNoTest = 0xFF;
 struct RunState {
@@ -170,6 +197,12 @@ struct RunState {
   uint8_t sleepKind;     // SleepKind
   int64_t sleepStartMs;  // gettimeofday() ms at sleep entry (RTC keeps time)
   uint32_t sleepTimerMs; // armed timer (the expected wake / the fallback)
+  // 1.4.0 `sleep`: rounds 0 quiet / 1 knob / 2 TTP223 (WakeExpect), one deep sleep each
+  uint8_t dualRound;     // round in flight
+  uint8_t dualTodo;      // bit per round still to run
+  uint8_t dualArmed;     // bit 0 ext0 (GPIO34) armed, bit 1 ext1 (GPIO39) armed
+  uint8_t dualSt[3];     // Status per round (ST_NONE = not run)
+  char dualTxt[3][56];
   int nResults;
   hwt::Result results[kMaxResults];
 };

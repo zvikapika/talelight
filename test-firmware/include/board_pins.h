@@ -23,7 +23,7 @@
 #define PIN_LED           13
 
 // ── Switched rails: POWER_CTRL -> R1 -> Q1 BC847B -> Q2/Q3 AO3401A ─────────
-// HIGH = VCC_SW (SD card, OLED header, DAC module, J10.2) and VBAT_SW (LED
+// HIGH = VCC_SW (SD card, OLED header, DAC module, J10.2 up to v4.4) and VBAT_SW (LED
 // strip, amp) ON. LOW/floating = off. v4.3+: also drives the /MUTE_N RC
 // (amp SHDN after ~63 ms, DAC XSMT after ~135 ms of steady HIGH; discharged
 // through D1+R22 in ~0.35 ms when driven LOW).
@@ -43,7 +43,9 @@
 // ── Knob push button: /BTN net on J9, active LOW ────────────────────────────
 // GPIO39 is input-only with NO internal pull: needs R10 (v3-v4.1 fitted;
 // v4.2/v4.3: bridge 2-pad solder jumper JP3 "BTN39 UP"; v4.4: JP3 0R fitted;
-// v4.5: 3-pad JP2 "BTN39", bridge centre + UP).
+// v4.5: 3-pad JP2 "BTN39", centre + UP factory-bridged by a cuttable neck;
+// amendment 3: R10 = 2.2K, so a knob module's own ~10K pull-up to VCC_SW
+// leaves /BTN at ~2.7 V (HIGH) with the rail off, not mid-rail).
 // RTC_GPIO3 -> ext1 deep-sleep wake (all-low).
 #define PIN_KNOB_BTN      39
 
@@ -67,13 +69,15 @@
 #define PIN_USB_SENSE     15
 #define USB_SENSE_ADC2_CH 3
 
-// ── Digital touch input: /SW net on J10 [1 GND, 2 VCC_SW, 3 /SW] ───────────
+// ── Digital touch input: /SW net on J10 [1 GND, 2 supply, 3 /SW] ───────────
 // TTP223 module OUT, ACTIVE HIGH (module default). Input-only, no internal
 // pull: v3-v4.1 R9 10K pull-up fitted (an unplugged module reads HIGH =
 // "pressed"); v4.2-v4.4: JP1 "SW34 UP" / JP2 "SW34 DN" (open as shipped; 0R DNP on v4.4);
-// v4.5: 3-pad JP1 "SW34" (centre = pin; centre+DN or none for a TTP223).
-// Power the module from J22 (always-on 3V3, v4.1+) for deep-sleep wake;
-// J10.2 is VCC_SW (off in deep sleep). RTC_GPIO4 -> ext0 wake.
+// v4.5: 3-pad JP1 "SW34" (centre = pin), open as shipped (right for a TTP223).
+// J10 pin 2 (the module supply): VCC_SW up to v4.4 (off in deep sleep: power
+// the module from J22, always-on 3V3, v4.1+, for the deep-sleep wake).
+// v4.5 amendment 2: J10.2 = /TOUCH_PWR from JP5 (silk VCC_SW / TOUCH34_PWR /
+// VCC), factory-bridged centre + VCC: the TTP223 is always on. RTC_GPIO4 -> ext0 wake.
 #define PIN_DIGITAL_IN    34
 
 // ── microSD (SPI, not SD_MMC) on VCC_SW. No card-detect line ────────────────
@@ -127,10 +131,14 @@
 //      POWER_CTRL LOW >= 1 ms before cutting. Expect NO clicks.
 // v4.4 ("AudioApp 4.4", ordered, frozen) v4.3 GPIO map. JP1-JP4 are 0805 0R
 //      positions: JP3 BTN39 UP fitted by JLC (knob pull-up), JP1/JP2/JP4 DNP.
-// v4.5 ("AudioApp 4.5", soundapp/v4.5/CHANGES.md) same GPIO map; R8/R12 I2C
-//      pull-ups on VCC_SW; pull select = one bottom 3-pad SOLDER jumper per
-//      pin (amended before ordering, PR #20): JP1 SW34, JP2 BTN39, centre =
-//      pin, UP side -> 10K -> VCC, DN side -> 10K -> GND, none fitted by JLC:
-//      bridge JP2 centre+UP by hand on TaleLight knob boards, never all three
-//      pads; GPIO15 = USB-present sense (native touch gone).
+// v4.5 ("AudioApp 4.5", soundapp/v4.5/CHANGES.md, ordered 2026-12-08) same
+//      GPIO map; R8/R12 I2C pull-ups on VCC_SW; pull select = one bottom
+//      3-pad SOLDER jumper per pin: JP1 SW34, JP2 BTN39, centre = pin, UP side
+//      -> 10K -> VCC, DN side -> 10K -> GND. Amendment 2 (final): ships
+//      pre-configured, every default a cuttable 0.25 mm copper neck: JP2
+//      bridged centre+UP (knob pull-up), JP1 open, new JP5 TOUCH PWR on J10.2
+//      (pads VCC_SW / TOUCH34_PWR / VCC) bridged centre+VCC (TTP223 always
+//      on). Never bridge all three pads. Amendment 3 (BOM only): R10 2.2K.
+//      GPIO15 = USB-present sense (native
+//      touch gone). 13 dB amp (since v4.4), DW01A/FS8205A (since v4.4).
 // ============================================================================

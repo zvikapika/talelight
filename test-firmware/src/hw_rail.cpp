@@ -21,6 +21,19 @@
 #include <esp_rom_sys.h>
 
 RailCfg gRailCfg = {kRailRampMsDefault, kRailPwmHzDefault, true};
+RailTrace *gRailTrace = nullptr;   // 1.4.0 `mute`: sampled during the ramp
+static int64_t sOffLowUs = 0, sI2sStopUs = 0;
+int64_t railLastOffLowUs() { return sOffLowUs; }
+int64_t railLastI2sStopUs() { return sI2sStopUs; }
+
+// 1.4.0: wait until `ms` after t0, sampling the rail trace (if any) about
+// every millisecond instead of only sleeping.
+static void waitTraced(uint32_t t0, uint32_t ms) {
+  while (millis() - t0 < ms) {
+    if (gRailTrace && gRailTrace->sample) gRailTrace->sample();
+    delay(1);
+  }
+}
 
 static bool sOn = false;
 static const uint32_t kPwmBits = 10, kFull = (1UL << 10) - 1;
@@ -71,6 +84,7 @@ static void ramp(uint32_t rampMs) {
   const uint32_t hz = gRailCfg.pwmHz;
   brownoutHold(rampMs + kBrownoutSettleMs);
   const uint32_t t0 = millis();
+  if (gRailTrace) gRailTrace->startUs = esp_timer_get_time();
   if (rampMs > 0 && ledcAttach(PIN_POWER_CTRL, hz, kPwmBits)) {
     ledcWrite(PIN_POWER_CTRL, 0);
     // TaleLight: 75 steps (150 ms = 2 ms/step, 75 ms = 1 ms/step). Longer
@@ -83,7 +97,7 @@ static void ramp(uint32_t rampMs) {
     for (uint32_t i = 1; i <= steps; i++) {
       ledcWrite(PIN_POWER_CTRL, (uint32_t)((uint64_t)kFull * i / steps));
       const uint32_t due = (uint32_t)((uint64_t)rampMs * i / steps);
-      while (millis() - t0 < due) delay(1);
+      waitTraced(t0, due);
     }
     gpio_set_level((gpio_num_t)PIN_POWER_CTRL, 1);
     ledcDetach(PIN_POWER_CTRL);
@@ -93,6 +107,7 @@ static void ramp(uint32_t rampMs) {
   pinMode(PIN_POWER_CTRL, OUTPUT);
   digitalWrite(PIN_POWER_CTRL, HIGH);
   sLastRampMs = millis() - t0;
+  if (gRailTrace) gRailTrace->fullUs = esp_timer_get_time();
   brownoutHold(kBrownoutSettleMs);
 }
 
@@ -108,6 +123,7 @@ void railOn(bool i2sSilence, uint32_t rampMs) {
   const uint32_t tFull = millis();
   bool ok = true;
   if (i2sSilence) ok = audioBegin();
+  if (gRailTrace && i2sSilence) gRailTrace->i2sUs = esp_timer_get_time();
   sOn = true;
   const uint32_t spent = millis() - tFull;
   delay(spent < kLedSettleMs ? kLedSettleMs - spent : 0);   // first LED frame at +20 ms
@@ -117,9 +133,11 @@ void railOn(bool i2sSilence, uint32_t rampMs) {
 }
 
 void railOff() {
+  sI2sStopUs = 0;
   if (audioRunning()) {
     audioSilenceMs(kOffSilenceMs);
     audioEnd();
+    sI2sStopUs = esp_timer_get_time();
     delay(kOffQuietMs);
   }
   i2sPinsUndriven();
@@ -129,6 +147,7 @@ void railOff() {
   }
   pinMode(PIN_POWER_CTRL, OUTPUT);
   digitalWrite(PIN_POWER_CTRL, LOW);
+  sOffLowUs = esp_timer_get_time();
   delay(kOffLowHoldMs);
   pinMode(PIN_POWER_CTRL, INPUT);
   sOn = false;

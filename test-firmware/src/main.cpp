@@ -9,7 +9,11 @@
 using namespace hwt;
 
 // ── Settings ────────────────────────────────────────────────────────────────
-Settings gSet = {PROF_TALELIGHT, REV_V42, 40, 0, 5};
+// 1.4.0: a board that never stored a revision is taken as v4.5 (the board
+// being built now); older boards keep the `board` they stored, and
+// `board v4.2` etc. still sets one. 1.0.2-1.3.0 defaulted to v4.2.
+Settings gSet = {PROF_TALELIGHT, REV_V45, 40, 0, 5};
+static bool sBoardStored = false;
 
 static const char *kBoardNames[REV_COUNT] = {"v3", "v4", "v4.1", "v4.2", "v4.3", "v4.4", "v4.5"};
 const char *boardName(uint8_t b) { return b < REV_COUNT ? kBoardNames[b] : "?"; }
@@ -30,7 +34,8 @@ void settingsLoad() {
   if (!p.begin("hwtest", true)) return;   // namespace absent on a fresh board: defaults
   gSet.profile = p.getUChar("profile", gSet.profile) ? PROF_TALKIECLOCKIE : PROF_TALELIGHT;
   uint8_t b = p.getUChar("board", gSet.board);
-  gSet.board = b < REV_COUNT ? b : REV_V42;
+  sBoardStored = p.isKey("board");
+  gSet.board = b < REV_COUNT ? b : REV_V45;
   gSet.volPct = p.getUChar("vol", gSet.volPct);
   if (gSet.volPct > 100) gSet.volPct = 40;
   gSet.ledCount = p.getUChar("leds", gSet.ledCount);
@@ -42,6 +47,7 @@ void settingsSave() {
   if (!p.begin("hwtest", false)) return;
   p.putUChar("profile", gSet.profile);
   p.putUChar("board", gSet.board);
+  sBoardStored = true;
   p.putUChar("vol", gSet.volPct);
   p.putUChar("leds", gSet.ledCount);
   p.putUChar("detents", gSet.detents);
@@ -56,6 +62,7 @@ enum : uint8_t {
   F_TC = 8,         // TalkieClockie profile only
   F_SLEEP = 16,     // deep-sleeps; result recorded after the wake
   F_RAIL = 32,      // switches the rail: the no-cell guard skips it (1.2.0)
+  F_NOALL = 64,     // 1.4.0: by name only, not part of `all`
 };
 struct TestDef {
   const char *name;
@@ -63,14 +70,16 @@ struct TestDef {
   void (*fn)();
   const char *help;
 };
-// `all` runs them in this order.
+// `all` runs them in this order (1.4.0: the v4.5 first-article order, README).
 static const TestDef kTests[] = {
     {"chip", 0, tChip, "chip model/rev, flash, MAC, heap, PSRAM (none expected)"},
     {"battery", 0, tBattery, "VBAT on GPIO35 (calibrated ADC), rail off"},
-    {"usb", F_HUMAN | F_AUTOPART, tUsb, "v4.5+: USB sense GPIO15 (no pull): HIGH with USB; LOW on cell (unplug)"},
+    {"usb", F_HUMAN | F_AUTOPART, tUsb, "v4.5+: USB sense GPIO15 (no pull): HIGH with USB; alone: unplug check on the cell"},
     {"xtal", 0, tXtal, "32.768 kHz crystal start time + frequency (rtc_clk_cal)"},
+    {"levels", 0, tLevels, "rail off, pins parked: GPIO39 knob / GPIO34 TTP223 / VCC_SW levels (S1)"},
     {"i2c", F_RAIL, tI2c, "SDA/SCL pull-ups + bus scan (TaleLight expects OLED 0x3C)"},
     {"rail", F_HUMAN | F_AUTOPART | F_RAIL, tRail, "POWER_CTRL GPIO27: OLED follows the rail; LED on/off (operator)"},
+    {"mute", F_RAIL, tMute, "rail-on/off order vs the /MUTE_N RC: VCC_SW (GPIO36) + I2S timing"},
     {"sd", F_TL | F_RAIL, tSd, "microSD: mount, type/size, 1 MiB write/read/verify + speed, delete"},
     {"spiffs", F_TC, tSpiffs, "SPIFFS mount (formats only a blank one), 64 KB write/verify/delete"},
     {"wifi", 0, tWifiScan, "Wi-Fi scan: networks + strongest RSSI"},
@@ -89,11 +98,13 @@ static const TestDef kTests[] = {
     {"back", F_HUMAN | F_TL, tBackBtn, "BACK button GPIO5 (v4+)"},
     {"confirm", F_HUMAN | F_TL, tConfirmBtn, "CONFIRM button GPIO26 (v4+)"},
     {"touch", F_HUMAN | F_RAIL, tTouch, "capacitive pad GPIO15/T3 (v3-v4.4): untouched vs touched"},
-    {"din", F_HUMAN | F_RAIL, tDin, "digital input GPIO34 (TTP223, active HIGH): 3 taps"},
+    {"din", F_HUMAN | F_RAIL, tDin, "digital input GPIO34 (TTP223, active HIGH): 3 taps (v4.5: rail off)"},
     {"sleep_timer", F_SLEEP, tSleepTimer, "deep sleep 5 s, timer wake"},
-    {"sleep_din", F_HUMAN | F_SLEEP, tSleepDin, "deep sleep, wake by GPIO34 (ext0)"},
-    {"sleep_knob", F_HUMAN | F_SLEEP | F_TL, tSleepKnob, "deep sleep, wake by the knob GPIO39 (ext1)"},
+    {"sleep_din", F_HUMAN | F_SLEEP | F_NOALL, tSleepDin, "deep sleep, wake by GPIO34 alone (ext0)"},
+    {"sleep_knob", F_HUMAN | F_SLEEP | F_TL | F_NOALL, tSleepKnob, "deep sleep, wake by the knob GPIO39 alone (ext1)"},
     {"sleep_touch", F_HUMAN | F_SLEEP, tSleepTouch, "deep sleep, wake by the touch pad (v3-v4.4, best effort)"},
+    {"sleep", F_HUMAN | F_AUTOPART | F_SLEEP, tSleep, "ext1 knob + ext0 TTP223 armed: quiet, knob, touch rounds; wake-loop = FAIL"},
+    {"prot", F_HUMAN | F_NOALL, tProt, "v4.4+ cell protection G1-G3 + cut-off (guided; `prot g1|g2|g2rail|cut` arm them)"},
 };
 static const uint8_t kNumTests = sizeof kTests / sizeof kTests[0];
 const char *testName(uint8_t i) { return i < kNumTests ? kTests[i].name : "?"; }
@@ -177,7 +188,7 @@ static void runOne(uint8_t i) {
   const TestDef &t = kTests[i];
   gCurTest = i;
   con("\n== %s: %s\n", t.name, t.help);
-  if ((t.flags & F_RAIL) && railBlocked()) {
+  if ((t.flags & F_RAIL) && !(t.fn == tDin && revTtpAlwaysOn(gSet.board)) && railBlocked()) {
     report(ST_SKIP, "no cell (USB only): rail test skipped; `force` runs it");
     gCurTest = kNoTest;
     return;
@@ -194,6 +205,7 @@ static void runAll() {
     gRun.nextIdx = i + 1;   // before the test: a sleep test resumes after itself
     const TestDef &t = kTests[i];
     if (!onProfile(t)) continue;
+    if (t.flags & F_NOALL) continue;
     if (gAutoOnly && (t.flags & F_HUMAN) && !(t.flags & F_AUTOPART)) continue;
     if (t.fn == tWifiJoin && !wifiHaveCreds()) continue;
     runOne(i);
@@ -213,22 +225,32 @@ static void runAll() {
 
 // 1.3.0: what the operator has to have fitted for this revision's jumpers /
 // GPIO15 role, printed by `board <rev>` and at the start of `all`.
+// 1.4.0: v4.5 texts follow the FINAL board (amendment 2, ships pre-configured;
+// JP5 pad labels VCC_SW / TOUCH34_PWR / VCC).
 static void printBoardNotes() {
   const uint8_t b = gSet.board;
   if (revPullFit(b) == PULL_SOLDER_JP)
     con("  board %s pulls: bottom SOLDER jumpers, all open as shipped. TaleLight knob: %s. TTP223: JP2 SW34 DN or none.\n"
-        "  One bridge per pin, never UP and DN together.\n",
-        boardName(b), knobPullHint(b));
-  else if (revPullFit(b) == PULL_SOLDER_3PAD)
-    con("  board %s pulls: one bottom 3-pad solder jumper per pin (centre = pin), all open as shipped.\n"
-        "  TaleLight knob: JP2 BTN39 centre+UP. TTP223: JP1 SW34 centre+DN or none. Switch to GND: JP1 centre+UP.\n"
-        "  Bridge one side only, never all three pads.\n",
+        "  One bridge per pin, never UP and DN together. TTP223 supply: %s.\n",
+        boardName(b), knobPullHint(b), ttpPowerHint(b));
+  else if (revPullFit(b) == PULL_SOLDER_3PAD) {
+    con("  board %s ships pre-configured, nothing to solder (bottom 3-pad jumpers, centre = pin/supply):\n"
+        "    JP2 BTN39  centre+UP bridged (copper neck): knob pull-up R10 (2.2K since amendment 3) to VCC, sleep wake\n"
+        "    JP1 SW34   open: TTP223 (push-pull) needs no pull. centre+UP = switch to GND, centre+DN = J10 left empty\n",
         boardName(b));
-  else if (revPullFit(b) == PULL_0R_JP)
-    con("  board %s pulls: 0R positions, JP3 BTN39 UP fitted by JLC; JP1/JP2/JP4 open.\n", boardName(b));
+    con("    JP5        centre (TOUCH34_PWR = J10 pin 2) + VCC bridged (neck): TTP223 always on, wakes from sleep;\n"
+        "               cut + bridge centre+VCC_SW = TTP223 off with the rail\n"
+        "  To change a default cut its neck, then solder the other side; never bridge all three pads.\n");
+  } else if (revPullFit(b) == PULL_0R_JP)
+    con("  board %s pulls: 0R positions, JP3 BTN39 UP fitted by JLC; JP1/JP2/JP4 open. TTP223 supply: %s.\n", boardName(b),
+        ttpPowerHint(b));
   if (revHasUsbSense(b)) con("  board %s: GPIO15 = USB sense (`usb`), no touch pad (`touch`/`sleep_touch` SKIP); I2C\n"
                              "  pull-ups on VCC_SW: rail-off VCC_SW < 100 mV and SDA/SCL LOW are PASS criteria.\n",
                              boardName(b));
+  if (revAmpOnBoard(b))
+    con("  board %s: on-board PAM8403 %u dB + /MUTE_N RC (`mute`, `clicks`)%s%s\n", boardName(b), revAmpGainDb(b),
+        revAmpGainDb(b) == 13 ? "; tones x 65/28 as the products' ampGainDb 13" : "",
+        revHasProtection(b) ? "; DW01A cell protection (`prot`)" : "");
 }
 
 static void startAll(bool autoOnly) {
@@ -269,14 +291,15 @@ static void printHelp() {
   con("  tone <hz> [l|r|lr]   play a tone until Enter (rail on)\n");
   con("  status               settings, wake cause, rail state\n");
   con("  bp                   rail-off back-powering: VCC_SW (via R6/GPIO36), SDA/SCL, 0x3C per pin state\n");
+  con("  prot g1|g2 [min]|g2rail [n]|cut|off|clear   arm the cell-protection logger (NVS); `prot` = the guided test\n");
   con("  reboot               restart\n");
-  con("Tests (one command each; * = needs an operator, z = deep-sleeps):\n");
+  con("Tests (one command each; * = needs an operator, z = deep-sleeps, - = by name only, not in `all`):\n");
   for (uint8_t i = 0; i < kNumTests; i++) {
     const TestDef &t = kTests[i];
-    con("  %c%c %-12s %s%s\n", (t.flags & F_HUMAN) ? '*' : ' ', (t.flags & F_SLEEP) ? 'z' : ' ', t.name, t.help,
-        onProfile(t) ? "" : "  [other profile]");
+    con("  %c%c%c %-11s %s%s\n", (t.flags & F_HUMAN) ? '*' : ' ', (t.flags & F_SLEEP) ? 'z' : ' ',
+        (t.flags & F_NOALL) ? '-' : ' ', t.name, t.help, onProfile(t) ? "" : "  [other profile]");
   }
-  con("Groups: audio (tone_l..clicks), inputs (encoder..din), sleep (sleep_*)\n");
+  con("Groups: audio (tone_l..clicks), inputs (encoder..din), sleeps (sleep_timer..sleep)\n");
 }
 
 static void printStatus() {
@@ -302,7 +325,7 @@ static uint8_t findTest(const char *name) {
 
 static void runGroup(uint8_t from, uint8_t to) {
   for (uint8_t i = from; i <= to && !gAbort; i++)
-    if (onProfile(kTests[i])) runOne(i);
+    if (onProfile(kTests[i]) && !(kTests[i].flags & F_NOALL)) runOne(i);
   gAbort = false;
 }
 
@@ -425,7 +448,11 @@ static void handleCommand(const char *line) {
     manualTone((float)v, m);
   } else if (!strcasecmp(c, "audio")) runGroup(findTest("tone_l"), findTest("clicks"));
   else if (!strcasecmp(c, "inputs")) runGroup(findTest("encoder"), findTest("din"));
-  else if (!strcasecmp(c, "sleep")) runGroup(findTest("sleep_timer"), findTest("sleep_touch"));
+  // 1.4.0: `sleep` is now the dual-source test; the group is `sleeps` (F_NOALL members skipped there too)
+  else if (!strcasecmp(c, "sleeps")) runGroup(findTest("sleep_timer"), findTest("sleep"));
+  else if (!strcasecmp(c, "prot") && n > 1) {
+    if (!protCommand(tok[1], n > 2 ? tok[2] : nullptr)) con("  usage: prot [g1 | g2 [min] | g2rail [n] | cut | off | clear]\n");
+  }
   else {
     static const char *const kUsage[][2] = {
         {"vol", "vol <0-100>"},          {"detents", "detents <1-30>"},
@@ -455,6 +482,10 @@ void setup() {
   con("\n\nsoundapp hardware test firmware %s (built %s %s)\n", HWTEST_VERSION, __DATE__, __TIME__);
   con("profile %s, board %s -- wake cause %d, reset reason %d\n", profileName(gSet.profile), boardName(gSet.board),
       (int)cause, (int)esp_reset_reason());
+  if (!sBoardStored)
+    con("board %s is the 1.4.0 DEFAULT (no revision stored on this board): type `board v4.2` (etc.) for an older board.\n",
+        boardName(gSet.board));
+  protBoot();   // 1.4.0: an armed protection logger (G1 boot count, a G2 run that lost power, the cut log)
   if (gRun.pendingTest != kNoTest) {   // a sleep test in flight (a reset reports FAIL)
     sleepFinishPending();
     railOff();
@@ -477,5 +508,6 @@ void loop() {
     handleLine(line);
     memset(line, 0, sizeof line);
   }
+  protPoll();   // 1.4.0: the `prot cut` VBAT logger (no-op unless armed)
   delay(5);
 }

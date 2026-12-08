@@ -86,4 +86,10 @@ void audioToneChunk() {
   i2s_write(I2S_NUM_0, sBuf, sizeof sBuf, &bw, pdMS_TO_TICKS(200));
 }
 
-float toneAmp(uint8_t volPct) { return profileMaxGain() * (float)volPct / 100.0f; }
+// 1.4.0: on a 13 dB board (v4.4+) the products play every volume x 65/28
+// (ampGainDb 13); the test does the same, so a tone is as loud as the
+// product plays it. Clamped to digital full scale.
+float toneAmp(uint8_t volPct) {
+  const float a = profileMaxGain() * hwt::ampGainComp(gSet.board) * (float)volPct / 100.0f;
+  return a > 1.0f ? 1.0f : a;
+}

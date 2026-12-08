@@ -42,6 +42,7 @@ static void stripPattern(LedPattern p, uint16_t n, uint32_t phase, uint32_t fill
 static void stripFill(uint32_t c, uint16_t n) { stripPattern(LP_FILL, n, 0, c); }
 void ledsOff() { stripFill(0, 0); }
 void ledsShowFirst(uint32_t c) { stripFill(c, 1); }
+void ledsFill(uint32_t c) { stripFill(c, expectedLedCount()); }
 
 // Low brightness on purpose: ~10 % of full per channel (white ~6 %).
 static const uint32_t kColors[] = {0x1A0000, 0x001A00, 0x00001A, 0x101010};
@@ -530,8 +531,17 @@ void tTouch() {
 }
 
 // ── Digital touch input (GPIO34, TTP223 OUT, active HIGH) ──────────────────
+// 1.4.0: on v4.5 the module runs from J10.2 = TOUCH34_PWR = VCC through JP5
+// (as shipped), so the test runs with the rail OFF: that proves the always-on
+// supply the deep-sleep wake needs (v4.5 B6). Up to v4.4 J10.2 is VCC_SW.
 void tDin() {
-  railOn(false);   // J10.2 (module supply) is VCC_SW
+  const bool alwaysOn = revTtpAlwaysOn(gSet.board);
+  if (alwaysOn) {
+    railOff();
+    con("  board %s: rail OFF on purpose. %s\n", boardName(gSet.board), ttpPowerHint(gSet.board));
+  } else {
+    railOn(false);   // J10.2 (module supply) is VCC_SW
+  }
   pinMode(PIN_DIGITAL_IN, INPUT);
   delay(300);      // TTP223 power-up calibration
   int highs = 0;
@@ -541,7 +551,10 @@ void tDin() {
   }
   con("  GPIO34 idle: %s (%d/100 high)\n", highs == 0 ? "LOW" : highs == 100 ? "HIGH" : "MIXED", highs);
   if (highs == 100) con("     HIGH at idle = 'pressed': module missing with a pull-up, or someone touching\n");
-  if (highs > 0 && highs < 100) con("     MIXED: floating input (no module and no pull) or noisy\n");
+  if (highs > 0 && highs < 100) {
+    con("     MIXED: floating input (no module and no pull) or noisy\n");
+    if (alwaysOn) con("     rail is off: a TTP223 with no supply floats -- JP5 TOUCH34_PWR still bridged to VCC?\n");
+  }
   if (highs > 0) con("     pulls on board %s: %s\n", boardName(gSet.board), dinPullHint(gSet.board));
   con("  >> Tap the sensor 3 times (Enter = skip)\n");
   Debouncer d;
@@ -563,6 +576,6 @@ void tDin() {
   }
   railOff();
   Status s = (highs == 0 && d.releases >= 3) ? ST_PASS : ST_FAIL;
-  report(s, "idle %s, %lu/3 taps (last %lu ms)", highs == 0 ? "LOW" : highs == 100 ? "HIGH" : "MIXED",
-         (unsigned long)d.releases, (unsigned long)lastLen);
+  report(s, "idle %s, %lu/3 taps (last %lu ms)%s", highs == 0 ? "LOW" : highs == 100 ? "HIGH" : "MIXED",
+         (unsigned long)d.releases, (unsigned long)lastLen, alwaysOn ? ", rail off" : "");
 }

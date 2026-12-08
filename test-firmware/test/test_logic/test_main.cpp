@@ -297,15 +297,199 @@ static void test_rev_rules() {
 }
 
 static void test_jumper_hints() {
-  TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V45), "JP2 BTN39 centre+UP"));
+  // 1.4.0: v4.5 amendment 2 -- JP2 ships bridged, JP1 open, JP5 TOUCH34_PWR = VCC
+  TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V45), "JP2 BTN39 centre+UP, bridged as shipped"));
   TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V42), "bridge JP3 BTN39 UP"));
   TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V44), "0R"));
   TEST_ASSERT_NOT_NULL(strstr(knobPullHint(REV_V3), "R10"));
-  TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V45), "JP1 SW34 centre+DN"));
+  TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V45), "JP1 SW34 open as shipped"));
+  TEST_ASSERT_NULL(strstr(dinPullHint(REV_V45), "all open"));
   TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V43), "never both"));
   TEST_ASSERT_NOT_NULL(strstr(dinPullHint(REV_V41), "R9"));
+  TEST_ASSERT_NOT_NULL(strstr(ttpPowerHint(REV_V45), "TOUCH34_PWR"));
+  TEST_ASSERT_NOT_NULL(strstr(ttpPowerHint(REV_V45), "VCC_SW"));
+  TEST_ASSERT_NOT_NULL(strstr(ttpPowerHint(REV_V44), "J22"));
+  TEST_ASSERT_NOT_NULL(strstr(ttpPowerHint(REV_V4), "before v4.1"));
   // the knob hint ends up in a 96-char report line after "GPIO39 floating at idle (NN flips): "
   for (uint8_t r = 0; r < REV_COUNT; r++) TEST_ASSERT_TRUE(strlen(knobPullHint(r)) <= 56);
+}
+
+// ── 1.4.0 ───────────────────────────────────────────────────────────────────
+static void test_rev_rules_140() {
+  for (uint8_t r = REV_V3; r <= REV_V44; r++) {
+    TEST_ASSERT_FALSE(revTouchPwrJumper(r));
+    TEST_ASSERT_FALSE(revTtpAlwaysOn(r));
+  }
+  TEST_ASSERT_TRUE(revTouchPwrJumper(REV_V45));
+  TEST_ASSERT_TRUE(revTtpAlwaysOn(REV_V45));
+  TEST_ASSERT_FALSE(revAmpOnBoard(REV_V42));
+  TEST_ASSERT_TRUE(revAmpOnBoard(REV_V43));
+  TEST_ASSERT_TRUE(revAmpOnBoard(REV_V45));
+  TEST_ASSERT_FALSE(revHasProtection(REV_V43));
+  TEST_ASSERT_TRUE(revHasProtection(REV_V44));
+  TEST_ASSERT_TRUE(revHasProtection(REV_V45));
+  TEST_ASSERT_FALSE(revHasProtection(REV_COUNT));
+  TEST_ASSERT_EQUAL(20, revAmpGainDb(REV_V43));
+  TEST_ASSERT_EQUAL(13, revAmpGainDb(REV_V44));
+  TEST_ASSERT_EQUAL(13, revAmpGainDb(REV_V45));
+  TEST_ASSERT_EQUAL_FLOAT(1.0f, ampGainComp(REV_V42));
+  TEST_ASSERT_FLOAT_WITHIN(0.0005f, 2.3214f, ampGainComp(REV_V45));
+  // TaleLight's 13 dB ceiling (amp_gain.h: 0.1066 x 65/28 = 0.2474)
+  TEST_ASSERT_FLOAT_WITHIN(0.0005f, 0.2474f, 0.1066f * ampGainComp(REV_V45));
+}
+
+static void test_level_band() {
+  TEST_ASSERT_EQUAL(LB_LOW, levelBand(0, 3300));
+  TEST_ASSERT_EQUAL(LB_LOW, levelBand(824, 3300));
+  TEST_ASSERT_EQUAL(LB_MID, levelBand(825, 3300));
+  TEST_ASSERT_EQUAL(LB_MID, levelBand(1750, 3300));   // S1: R_mod 10K -> ~1.7-1.8 V
+  TEST_ASSERT_EQUAL(LB_MID, levelBand(2475, 3300));
+  TEST_ASSERT_EQUAL(LB_HIGH, levelBand(2476, 3300));
+  TEST_ASSERT_EQUAL_STRING("MID", bandName(LB_MID));
+}
+
+static void test_sleep_levels() {
+  char why[112];
+  // v4.5 as shipped, TaleLight without a module pull-up: knob HIGH, TTP223 LOW, VCC_SW ~0
+  SleepLevels ok = {3150, 20, 100, 0, 100, 30};
+  Verdict v = evalSleepLevels(REV_V45, true, ok, why, sizeof why);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_EQUAL_STRING("", why);
+  TEST_ASSERT_TRUE(strlen(v.text) < 58);
+  // S1: the screen module's own 10K SW pull-up to VCC_SW against R10 -> mid-rail
+  SleepLevels mid = {1750, 20, 100, 0, 100, 150};
+  v = evalSleepLevels(REV_V45, true, mid, why, sizeof why);
+  TEST_ASSERT_EQUAL(ST_WARN, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(why, "knob-wake risk"));
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "MID"));
+  // ... digital level noisy but the ADC says HIGH: still a risk
+  SleepLevels noisy = {2600, 20, 60, 0, 100, 30};
+  TEST_ASSERT_EQUAL(ST_WARN, evalSleepLevels(REV_V45, true, noisy, why, sizeof why).status);
+  // knob LOW (4.7K module pull-up): wake can't be armed; for TalkieClockie (no knob) not judged
+  SleepLevels low = {1100 / 2, 20, 0, 0, 100, 30};
+  TEST_ASSERT_EQUAL(ST_WARN, evalSleepLevels(REV_V45, true, low, why, sizeof why).status);
+  TEST_ASSERT_NOT_NULL(strstr(why, "can't be armed"));
+  TEST_ASSERT_EQUAL(ST_PASS, evalSleepLevels(REV_V45, false, low, why, sizeof why).status);
+  // GPIO34 HIGH = ext0 would fire at once
+  SleepLevels hi34 = {3150, 3200, 100, 100, 100, 30};
+  TEST_ASSERT_EQUAL(ST_WARN, evalSleepLevels(REV_V45, true, hi34, why, sizeof why).status);
+  TEST_ASSERT_NOT_NULL(strstr(why, "wake at once"));
+  // v4.5: a floating GPIO34 = the TTP223 has no supply with the rail off (JP5)
+  SleepLevels fl34 = {3150, 1400, 100, 40, 100, 30};
+  TEST_ASSERT_EQUAL(ST_WARN, evalSleepLevels(REV_V45, true, fl34, why, sizeof why).status);
+  TEST_ASSERT_NOT_NULL(strstr(why, "JP5"));
+  // ...expected before v4.5 (J10.2 = VCC_SW), and the back-powered VCC_SW is not judged there
+  SleepLevels v42 = {3150, 1400, 100, 40, 100, 1150};
+  TEST_ASSERT_EQUAL(ST_PASS, evalSleepLevels(REV_V42, true, v42, why, sizeof why).status);
+  // v4.5: VCC_SW fed with the rail off
+  SleepLevels fed = {3150, 20, 100, 0, 100, 160};
+  TEST_ASSERT_EQUAL(ST_WARN, evalSleepLevels(REV_V45, true, fed, why, sizeof why).status);
+  TEST_ASSERT_NOT_NULL(strstr(why, "VCC_SW 160"));
+  // the first reason wins
+  SleepLevels both = {1750, 3200, 50, 100, 100, 160};
+  evalSleepLevels(REV_V45, true, both, why, sizeof why);
+  TEST_ASSERT_NOT_NULL(strstr(why, "GPIO39"));
+  TEST_ASSERT_TRUE(strlen(why) < sizeof why);
+}
+
+static void test_wake_eval() {
+  // quiet round: the timer must win
+  TEST_ASSERT_EQUAL(ST_PASS, evalWake(WE_QUIET, WC_TIMER, 5030, 5000).status);
+  Verdict v = evalWake(WE_QUIET, WC_EXT0, 40, 5000);
+  TEST_ASSERT_EQUAL(ST_FAIL, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "WAKE-LOOP"));
+  v = evalWake(WE_QUIET, WC_EXT1, 2500, 5000);
+  TEST_ASSERT_EQUAL(ST_FAIL, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "spurious"));
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_QUIET, WC_TIMER, 1200, 5000).status);   // timer far too early
+  // knob round
+  v = evalWake(WE_KNOB, WC_EXT1, 3400, 30000);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "3.4s"));
+  v = evalWake(WE_KNOB, WC_EXT1, 120, 30000);
+  TEST_ASSERT_EQUAL(ST_FAIL, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "WAKE-LOOP"));
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_KNOB, WC_EXT0, 4000, 30000).status);    // the TTP223 woke it
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_KNOB, WC_TIMER, 30000, 30000).status);  // no knob wake
+  // TTP223 round
+  TEST_ASSERT_EQUAL(ST_PASS, evalWake(WE_TOUCH, WC_EXT0, 2100, 30000).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_TOUCH, WC_EXT0, 900, 30000).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_TOUCH, WC_EXT1, 2100, 30000).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_TOUCH, WC_UNDEF, 0, 30000).status);
+  TEST_ASSERT_EQUAL(ST_FAIL, evalWake(WE_TOUCH, WC_OTHER, 2100, 30000).status);
+  const WakeCause cs[] = {WC_UNDEF, WC_TIMER, WC_EXT0, WC_EXT1, WC_OTHER};
+  for (int e = 0; e < 3; e++)
+    for (WakeCause c : cs) TEST_ASSERT_TRUE(strlen(evalWake((WakeExpect)e, c, 123456, 30000).text) < 56);
+}
+
+static void test_mute_eval() {
+  MuteTiming good = {true, -30, 2, 40, 3100};
+  Verdict v = evalMute(REV_V45, good);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_EQUAL(ST_INFO, evalMute(REV_V42, good).status);   // no mute network before v4.3
+  MuteTiming m = good;
+  m.vccUp = false;
+  TEST_ASSERT_EQUAL(ST_FAIL, evalMute(REV_V45, m).status);
+  m = good;
+  m.vccUpMs = 40;   // the rail comes up after the amp un-mutes
+  TEST_ASSERT_EQUAL(ST_FAIL, evalMute(REV_V43, m).status);
+  m = good;
+  m.i2sAfterFullMs = 30;
+  TEST_ASSERT_EQUAL(ST_FAIL, evalMute(REV_V45, m).status);
+  m.i2sAfterFullMs = 22;   // inside the 6 ms margin
+  TEST_ASSERT_EQUAL(ST_WARN, evalMute(REV_V45, m).status);
+  m.i2sAfterFullMs = -1;
+  TEST_ASSERT_EQUAL(ST_FAIL, evalMute(REV_V45, m).status);
+  m = good;
+  m.stopToLowMs = 0;
+  TEST_ASSERT_EQUAL(ST_FAIL, evalMute(REV_V45, m).status);
+  m = good;
+  m.vccSwOff1msMv = 1900;
+  TEST_ASSERT_EQUAL(ST_WARN, evalMute(REV_V45, m).status);
+  m.vccSwOff1msMv = -1;   // not sampled: not judged
+  TEST_ASSERT_EQUAL(ST_PASS, evalMute(REV_V45, m).status);
+}
+
+static void test_g1_eval() {
+  TEST_ASSERT_EQUAL(ST_SKIP, evalG1(0, 5, true).status);
+  TEST_ASSERT_EQUAL(ST_PASS, evalG1(10, 10, true).status);
+  Verdict v = evalG1(10, 9, true);
+  TEST_ASSERT_EQUAL(ST_FAIL, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "latched"));
+  TEST_ASSERT_EQUAL(ST_WARN, evalG1(10, 11, true).status);    // bounce: more boots than insertions
+  TEST_ASSERT_EQUAL(ST_PASS, evalG1(10, 12, false).status);   // no USB sense: USB boots counted too
+  TEST_ASSERT_EQUAL(ST_WARN, evalG1(10, 13, false).status);
+  TEST_ASSERT_EQUAL(ST_WARN, evalG1(5, 5, true).status);      // fewer than 10 tries
+}
+
+static void test_g2_eval() {
+  TEST_ASSERT_EQUAL(0, g2Slot(G2K_LOAD, 4180));
+  TEST_ASSERT_EQUAL(1, g2Slot(G2K_LOAD, 3600));
+  TEST_ASSERT_EQUAL(2, g2Slot(G2K_LOAD, 3300));
+  TEST_ASSERT_EQUAL(3, g2Slot(G2K_RAIL, 4180));
+  TEST_ASSERT_EQUAL_STRING("load 3.6V", g2SlotName(1));
+  G2Rec r = {G2K_LOAD, G2_NONE, 0, 600, 0, 4150, 4150};
+  TEST_ASSERT_EQUAL(ST_SKIP, evalG2(r).status);
+  r.state = G2_DONE;
+  r.done = 600;
+  r.vMinMv = 3890;
+  Verdict v = evalG2(r);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "600s"));
+  r.state = G2_LOST;
+  r.done = 215;
+  v = evalG2(r);
+  TEST_ASSERT_EQUAL(ST_FAIL, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "215/600"));
+  r.state = G2_RUNNING;   // never closed = lost
+  TEST_ASSERT_EQUAL(ST_FAIL, evalG2(r).status);
+  r.state = G2_USB;
+  TEST_ASSERT_EQUAL(ST_WARN, evalG2(r).status);
+  G2Rec rail = {G2K_RAIL, G2_DONE, 0, 200, 200, 4190, 4020};
+  v = evalG2(rail);
+  TEST_ASSERT_EQUAL(ST_PASS, v.status);
+  TEST_ASSERT_NOT_NULL(strstr(v.text, "200 rail-ons"));
+  TEST_ASSERT_TRUE(strlen(v.text) < 58);
 }
 
 static void test_usb_present() {
@@ -384,6 +568,13 @@ int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_rev_rules);
   RUN_TEST(test_jumper_hints);
+  RUN_TEST(test_rev_rules_140);
+  RUN_TEST(test_level_band);
+  RUN_TEST(test_sleep_levels);
+  RUN_TEST(test_wake_eval);
+  RUN_TEST(test_mute_eval);
+  RUN_TEST(test_g1_eval);
+  RUN_TEST(test_g2_eval);
   RUN_TEST(test_usb_present);
   RUN_TEST(test_usb_absent);
   RUN_TEST(test_worse);

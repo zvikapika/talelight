@@ -127,6 +127,32 @@ static uint32_t readVccSwLowMv() {
   if (raw >= 4090) return 1100;
   return esp_adc_cal_raw_to_voltage(raw, &chars);
 }
+uint32_t readVccSwLowMvPub() { return readVccSwLowMv(); }
+
+// 1.4.0: any ADC1 pin (GPIO 32-39) in mV on the 12 dB range, 32 reads.
+// adc1_config_channel_atten() hands the pad to the RTC/analog side: the pin
+// is set back to a plain digital input (no pulls) afterwards.
+int readAdc1PinMv(uint8_t pin) {
+  static const int8_t kCh[8] = {4, 5, 6, 7, 0, 1, 2, 3};   // GPIO32..39 -> ADC1 channel
+  if (pin < 32 || pin > 39) return -1;
+  const adc1_channel_t ch = (adc1_channel_t)kCh[pin - 32];
+  static esp_adc_cal_characteristics_t chars;
+  static bool init = false;
+  if (!init) {
+    adc1_config_width(ADC_WIDTH_BIT_12);
+    esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12, 1100, &chars);
+    init = true;
+  }
+  adc1_config_channel_atten(ch, ADC_ATTEN_DB_12);
+  uint32_t sum = 0;
+  for (int i = 0; i < 32; i++) {
+    const int r = adc1_get_raw(ch);
+    sum += r > 0 ? (uint32_t)r : 0;
+  }
+  const uint32_t raw = (sum + 16) / 32;
+  pinMode(pin, INPUT);
+  return raw ? (int)esp_adc_cal_raw_to_voltage(raw, &chars) : 0;
+}
 
 // ── USB-present sense, GPIO15 (v4.5+) ──────────────────────────────────────
 // Input with NO pull: GPIO15 (MTDO) comes out of reset with its pull-up on,
@@ -286,6 +312,10 @@ void tUsb() {
   while (Serial.available()) Serial.read();   // RX floated while the CH340 was unpowered
   con("\n  cell-only: unplug %s, off %lu ms, max %d mV after %lu ms, %d HIGH samples, %s\n", r.seen ? "seen" : "NOT seen",
       (unsigned long)r.offMs, r.maxMv, (unsigned long)kUsbSettleMs, r.highs, r.back ? "HIGH again on replug" : "no replug seen");
+  // 1.4.0 (v4.5 review S4): the USB-absent level is D32 leakage (B5819 reverse current, TP4054 BAT->VCC),
+  // which roughly doubles every 8-10 degC.
+  con("  S4: repeat this check WARM (~45 degC, warm air on the D32) with the cell at ~4.2 V: still < 300 mV = PASS;\n"
+      "  0.3-0.825 V = WARN (leakage margin, consider R27/R28 lower next revision); above 0.825 V (VIL) = FAIL.\n");
   report(s, "%s", txt);
   usbClear();
 }

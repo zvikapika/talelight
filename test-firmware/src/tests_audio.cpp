@@ -3,12 +3,22 @@
 // 0.1066 / TalkieClockie 0.1333 of full scale), default 40 %.
 #include "hwtest.h"
 #include <math.h>
+#include <driver/adc.h>
+#include <esp_adc_cal.h>
+#include <esp_timer.h>
+#include <initializer_list>
 
 using namespace hwt;
 
 static void pollTone() { audioToneChunk(); }
 
 static bool startAudio() {
+  // 1.4.0 gain note: what drives the speaker on this revision
+  if (revAmpOnBoard(gSet.board))
+    con("  board %s: on-board PAM8403 (U4), %u dB%s\n", boardName(gSet.board), revAmpGainDb(gSet.board),
+        revAmpGainDb(gSet.board) == 13 ? "; tones x 65/28 (+7.3 dB), as the products with ampGainDb 13" : "");
+  else
+    con("  board %s: plug-in PAM8403 module (~20 dB)\n", boardName(gSet.board));
   railOn(true);   // I2S silence from rail-on (3.7.44 order)
   if (!audioRunning()) {
     report(ST_FAIL, "I2S driver did not start");
@@ -86,11 +96,11 @@ static void pollVolume() {
 void tVolume() {
   if (!startAudio()) return;
   con("  1 kHz at 10/25/50/75/100 %% of the product's max gain (100 %% = %.4f FS), 1 s each, repeating\n",
-      profileMaxGain());
+      toneAmp(100));
   sVolT0 = millis();
   Answer a = askYN("Five clearly rising steps, no distortion at the loudest?", pollVolume);
   stopAudio();
-  report(ynStatus(a), "5 steps to %.3fFS: %s", profileMaxGain(),
+  report(ynStatus(a), "5 steps to %.3fFS (%udB amp): %s", toneAmp(100), revAmpGainDb(gSet.board),
          a == ANS_YES ? "ok" : a == ANS_NO ? "NOT ok" : "skipped");
 }
 
@@ -145,4 +155,90 @@ void tClicks() {
   else s = v43 ? ST_FAIL : ST_INFO;
   report(s, "%s: A %s, B %s", boardName(gSet.board),
          a == ANS_YES ? "CLICKS" : a == ANS_NO ? "quiet" : "-", b == ANS_YES ? "clicks" : b == ANS_NO ? "quiet" : "-");
+}
+
+// ── `mute` (1.4.0): rail-on/off sequence timing vs the /MUTE_N RC ──────────
+// What the MCU can measure: VCC_SW through R6 on GPIO36 (ADC1_CH0), sampled
+// about every ms during the soft-start ramp and after it, and the times the
+// firmware itself drove POWER_CTRL and started/stopped I2S. /MUTE_N (TP7) and
+// XSMT (TP8) have no GPIO: scope them for the real RC timing (v4.4 B8).
+static const int kMuteMax = 700;
+static int64_t sMuteT[kMuteMax];
+static uint16_t sMuteMv[kMuteMax];
+static int sMuteN = 0;
+static esp_adc_cal_characteristics_t sMuteCal;
+static void muteSample() {
+  if (sMuteN >= kMuteMax) return;
+  const int r = adc1_get_raw(ADC1_CHANNEL_0);   // one read, ~40 us
+  sMuteT[sMuteN] = esp_timer_get_time();
+  sMuteMv[sMuteN] = (uint16_t)(r > 0 ? esp_adc_cal_raw_to_voltage((uint32_t)r, &sMuteCal) : 0);
+  sMuteN++;
+}
+
+void tMute() {
+  railOff();
+  delay(revPullupsOnVccSw(gSet.board) ? 1500 : 500);   // VCC_SW down first
+  adc1_config_width(ADC_WIDTH_BIT_12);
+  adc1_config_channel_atten(ADC1_CHANNEL_0, ADC_ATTEN_DB_12);
+  esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12, 1100, &sMuteCal);
+  sMuteN = 0;
+  RailTrace tr = {muteSample, 0, 0, 0};
+  gRailTrace = &tr;
+  muteSample();
+  railOn(true);   // the product sequence: ramp, then I2S silence at once
+  gRailTrace = nullptr;
+  const uint32_t t0 = millis();
+  while (millis() - t0 < 150) {   // keep sampling past the earliest un-mute, I2S zeros running
+    audioSilenceMs(1);
+    muteSample();
+  }
+  const int nOn = sMuteN;
+  // Off, the product order (railOff): 50 ms zeros, I2S off, 40 ms, POWER_CTRL LOW; VCC_SW sampled right after.
+  audioSilenceMs(50);
+  audioEnd();
+  const int64_t stopUs = esp_timer_get_time();
+  delay(40);
+  pinMode(PIN_POWER_CTRL, OUTPUT);
+  digitalWrite(PIN_POWER_CTRL, LOW);
+  const int64_t lowUs = esp_timer_get_time();
+  int off1ms = -1, offFirst = -1;
+  int32_t offBelow2V = -1;
+  while (esp_timer_get_time() - lowUs < 100000 && sMuteN < kMuteMax) {
+    muteSample();
+    const int64_t dt = sMuteT[sMuteN - 1] - lowUs;
+    if (offFirst < 0) offFirst = sMuteMv[sMuteN - 1];
+    if (off1ms < 0 && dt >= 1000) off1ms = sMuteMv[sMuteN - 1];
+    if (offBelow2V < 0 && sMuteMv[sMuteN - 1] < 2000) offBelow2V = (int32_t)(dt / 1000);
+    delayMicroseconds(dt < 3000 ? 100 : 1000);
+  }
+  railOff();   // releases POWER_CTRL (already LOW), I2S pins undriven
+  // Evaluate the rail-on part relative to POWER_CTRL fully on.
+  MuteTiming m = {false, 0, -1, (int32_t)((lowUs - stopUs) / 1000), off1ms};
+  for (int i = 0; i < nOn; i++)
+    if (sMuteMv[i] >= kVccSwUpMv) {
+      m.vccUp = true;
+      m.vccUpMs = (int32_t)((sMuteT[i] - tr.fullUs) / 1000);
+      break;
+    }
+  if (tr.i2sUs) m.i2sAfterFullMs = (int32_t)((tr.i2sUs - tr.fullUs) / 1000);
+  con("  ramp: POWER_CTRL fully on at +%ld ms; %d VCC_SW samples (ms from ramp start):\n",
+      (long)((tr.fullUs - tr.startUs) / 1000), nOn);
+  for (int at : {0, 10, 25, 50, 75, 100, 150, 200, 250}) {   // ms from ramp start
+    for (int i = 0; i < nOn; i++)
+      if ((sMuteT[i] - tr.startUs) / 1000 >= at) {
+        con("     +%3d ms  VCC_SW %4u mV\n", at, sMuteMv[i]);
+        break;
+      }
+  }
+  con("  VCC_SW >= %lu mV: %s; I2S silence started %+ld ms after fully on\n", (unsigned long)kVccSwUpMv,
+      m.vccUp ? "yes" : "NEVER", (long)m.i2sAfterFullMs);
+  if (m.vccUp) con("     reached at %+ld ms from fully on\n", (long)m.vccUpMs);
+  con("  rail off: I2S stopped %ld ms before POWER_CTRL LOW; VCC_SW %d mV at once, %d mV at +1 ms, < 2000 mV at %s%ld ms\n",
+      (long)m.stopToLowMs, offFirst, off1ms, offBelow2V < 0 ? ">" : "+", offBelow2V < 0 ? 100L : (long)offBelow2V);
+  if (revAmpOnBoard(gSet.board))
+    con("  v4.3+ RC: SHDN un-mutes %ld-58 ms after fully on, XSMT later; MUTE_N falls ~0.35 ms after LOW (D1+R22).\n"
+        "  Scope TP7 (/MUTE_N), TP8 (XSMT), TP5 (VCC_SW), TP11 (BCK) for the RC itself (v4.4 bench B8).\n",
+        (long)kShdnEarliestMs);
+  const Verdict v = evalMute(gSet.board, m);
+  report(v.status, "%s", v.text);
 }
