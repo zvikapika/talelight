@@ -270,13 +270,13 @@ light's page, so only the real light can download your tales ([security.md](secu
 Once the light is activated, open the admin console (`https://<project-id>.web.app/admin.html`) → the light → **Board
 revision**, pick the board it is built on and **Save**:
 
-- **v4.5** for a light on an **AudioApp 4.5** board (soundapp v4.5). This turns on the 13 dB amp compensation, the
-  charge sense (the charging light, [user-guide.md §4](user-guide.md#4-night-light-sleep-and-battery)) and the digital
-  touch input (the TTP223 module on GPIO34; GPIO15 is the USB sense on this board).
-- **up to v4.3** (the default) for older boards; **v4.4** for AudioApp 4.4.
+- **up to v4.3** (the default) for a light on an **AudioApp 4.2** board, the board of this build (soundapp v4.2,
+  [pcb/](../pcb/README.md)). Nothing to change.
+- **v4.4** / **v4.5** only for the later boards (AudioApp 4.4 / 4.5, not used in this build): they set the amp gain
+  compensation for their on-board amplifier, and on v4.5 the charge sense and the digital touch input.
 
-The board's silk says `AudioApp 4.x`. The light picks the setting up at its next sync (hold the top for 5 s); charge
-sense starts from the light's next wake. Board details: [FIRMWARE_MIGRATION_4.2_to_4.5.md](../pcb/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md).
+The board's silk says `AudioApp 4.x`. The light picks the setting up at its next sync (hold the top for 5 s). Later
+boards' details: [FIRMWARE_MIGRATION_4.2_to_4.5.md](../pcb/next/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md).
 
 ## 12. Publish firmware updates to your lights (OTA)
 

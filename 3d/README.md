@@ -2,7 +2,7 @@
 
 The enclosure was modelled in code (build123d) and checked against the PCB's KiCad file. Every part is here as **STL**
 (to print) and **STEP** (to open or remix in any CAD program, e.g. FreeCAD or Onshape). The same files, zipped, are in
-the [v2.0 release](https://github.com/zvikapika/talelight/releases/tag/v2.0) as `talelight-print-1.0.0.zip`.
+the [v2.1 release](https://github.com/zvikapika/talelight/releases/tag/v2.1) as `talelight-print-1.0.0.zip`.
 
 Release 1.0.0 is the 0.12.0 TTP223 enclosure with one changed part: the battery holder `_clip6` has new clip pockets
 for the 6.5 mm wide SDJZT leaf clips (pocket "6.9B-1": a 6.9 × 0.85 mm slot with room for the clip's locking tongue,

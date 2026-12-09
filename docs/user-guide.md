@@ -96,8 +96,6 @@ Life), and the light fills with gently changing colours. A light with no tales y
 | Blue, green, magenta, purple, orange | fetching tales: connecting, online, checking, downloading a tale, downloading an update |
 | Pulsing blue, `TaleLight Wifi Setup` on the screen | waiting for you to connect it to Wi-Fi |
 | One short red flash | the battery is low: charge it |
-| Amber, breathing slowly (lamp off, on USB) | charging (AudioApp 4.5 boards only, see section 4) |
-| Dim steady green (lamp off, on USB) | charged |
 
 ## 4. Night light, sleep and battery
 
@@ -111,20 +109,7 @@ back. When the battery is getting low, it checks for new tales only once a night
 the light gives one short red flash and goes back to sleep; when it's almost empty, it doesn't react at all. Either way:
 plug it in.
 
-**The charging light** (only on a light built on an **AudioApp 4.5** board, with **Board revision = v4.5** set in the
-admin console, [firebase-setup.md §11](firebase-setup.md#set-the-lights-board-revision)). While the USB cable is
-plugged in, the LED band shows the charge state; everything else works as usual and nothing changes on the screen:
-
-- A tale playing always wins: the rainbow, no charge cue.
-- A new tale waiting: the purple pulse comes next, as without the cable.
-- Night light on and charging: the lamp keeps its level and breathes gently around it (one slow breath every 3.5
-  seconds). Once charged it shines steadily.
-- Night light off and charging: a soft amber light breathing slowly. Charged: a dim, steady green.
-- On USB the light doesn't go to sleep: it stays awake with the screen off and the lamp hidden, as if asleep, and shows
-  the charge state. Tap, turn or press as usual to wake it. Unplug it and it goes to sleep at once.
-
-The light shows no battery percentage. A light on an older board (or with another Board revision set) shows none of
-this; it charges the same way.
+The light shows no battery percentage.
 
 **Software updates.** Each time you hold the top for 5 seconds, the light checks for a new version after fetching the
 tales (the automatic hourly and nightly checks don't). The screen shows `Firmware 3.7.63 up to date`, or

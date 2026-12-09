@@ -58,16 +58,16 @@ cd firmware && pio run -e esp32dev -t upload
 | Path | What |
 |---|---|
 | [`3d/`](3d/README.md) | enclosure release 1.0.0 (TTP223 touch build, battery holder for 6.5 mm leaf clips): STL + STEP of every printed part, the assembly STEP, LED band template, print settings |
-| [`pcb/`](pcb/README.md) | soundapp v4.5 ("AudioApp 4.5": amplifier and cell protection on the board, jumpers set at the factory) KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering notes, the v4.2 → v4.5 migration guide; v4.2 in `pcb/archive/` |
+| [`pcb/`](pcb/README.md) | soundapp v4.2 ("AudioApp 4.2", the board of this build: D32, DAC and PAM8403 amp modules on sockets): KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering notes, the solder jumpers and the knob-wake fix. `pcb/next/` holds a later revision (v4.5) that is **not used in this build** |
 | [`firmware/`](firmware/README.md) | the light's firmware 3.7.63 (PlatformIO, Arduino core 3.3): your backend in `include/user_config.h`, opt-in publishing (`TL_PUBLISH=1` / `TL_ACTIVATE=1`), no remote log |
 | [`test-firmware/`](test-firmware/README.md) | serial-console hardware test firmware for the board (prebuilt image in the release) |
 | [`firebase/`](firebase/README.md) | Cloud Functions, web app, admin console, deny-all database rules; every project name from config |
 | [`tools/`](tools/) | `setup_firebase.sh` (creates and deploys your backend), `publish_firmware.js` (opt-in OTA to your lights) |
 | [`docs/`](docs/) | [firebase-setup.md](docs/firebase-setup.md), [user-guide.md](docs/user-guide.md), [architecture.md](docs/architecture.md), [security.md](docs/security.md) |
 
-Releases: [v2.0](https://github.com/zvikapika/talelight/releases/tag/v2.0) (current) has everything for the AudioApp 4.5
-build: the print bundle (release 1.0.0), the AudioApp 4.5 PCB order files, firmware 3.7.63 (source) and the prebuilt
-test firmware 1.4.0. Older: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has the print bundle
+Releases: [v2.1](https://github.com/zvikapika/talelight/releases/tag/v2.1) (current) has everything for the build on
+AudioApp 4.2: the print bundle (release 1.0.0), the AudioApp 4.2 PCB order files, firmware 3.7.63 (source) and the
+prebuilt test firmware 1.4.0. v2.0 had the same with AudioApp 4.5 order files (that board is not used in this build). Older: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has the print bundle
 0.12.0 and the AudioApp 4.2 PCB order files; v1.3-v1.7 added only test firmware builds (1.2.1 → 1.4.0). v1.0 had a
 board revision (v4.4) that was never built.
 
@@ -78,11 +78,11 @@ board revision (v4.4) that was never built.
 - The backend setup was tested by deploying this repo into a new, empty Firebase project and running an end-to-end
   check (light activation, tale upload, signed download, OTA): see
   [firebase-setup.md, What was tested](docs/firebase-setup.md#what-was-tested).
-- The PCB is AudioApp 4.5: the amplifier and the cell protection are on the board, and the three solder jumpers come
-  set from the factory ([pcb/README.md](pcb/README.md#solder-jumpers-set-at-the-factory-nothing-to-solder)). It has
-  been reviewed and is being ordered; **no v4.5 board has been built yet**. The author's lights were built and tested
-  on AudioApp 4.2 ([pcb/archive/](pcb/archive/README.md)). On a v4.5 light, set **Board revision = v4.5** in the admin
-  console (amp gain, charging light, touch input).
+- The PCB is AudioApp 4.2 (soundapp v4.2), the board the author's lights were built and tested on. It needs two solder
+  jumpers and one small change to the screen module for knob wake (the module's push-button pull-up comes off):
+  [pcb/README.md](pcb/README.md#knob-wake-on-v42-btn39-up--remove-the-screen-modules-push-button-pull-up). Leave the
+  light's **Board revision** at `up to v4.3` (the default). A newer board revision exists in `pcb/next/`; it is not
+  used in this build.
 - The LED band carries 13 WS2812B LEDs (60 per metre), and the firmware's `LED_COUNT` is 13; the centre pixel (index 6),
   the download scans and the rainbow all derive from it (`firmware/include/led_layout.h`).
 
