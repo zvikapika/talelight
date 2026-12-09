@@ -48,7 +48,7 @@ flowchart LR
 | Item | Fact | Source |
 |---|---|---|
 | Module | Wemos/Lolin D32, classic ESP32 (`board = esp32dev`), no PSRAM | `firmware/platformio.ini` |
-| PCB | soundapp v4.2 ("AudioApp 4.2") up to v4.5 ("AudioApp 4.5"), hardware id `PCBV3` (the firmware store key; the board family name; the revision is the per-light Board revision setting below) | `pcb/soundapp-v4.2/`, [hardware-migration-4.2-to-4.5.md](hardware-migration-4.2-to-4.5.md), `firmware/include/constants.h` `HW_ID` |
+| PCB | soundapp v4.2 ("AudioApp 4.2") up to v4.5 ("AudioApp 4.5"), hardware id `PCBV3` (the firmware store key; the board family name; the revision is the per-light Board revision setting below) | `pcb/soundapp-v4.5/` (v4.2 in `pcb/archive/`), [FIRMWARE_MIGRATION_4.2_to_4.5.md](../pcb/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md), `firmware/include/constants.h` `HW_ID` |
 | Audio | I2S (BCLK 17, LRC 4, DOUT 16) → PCM5102 DAC module → plug-in PAM8403 amp module → speaker. MP3 decoded on the ESP32 (Helix) | `constants.h` |
 | Screen, knob | SH1106 128×64 I2C (SDA 21, SCL 14, 0x3C); encoder A/B on GPIO18/19, push on GPIO39 | `constants.h` |
 | Touch | TTP223 module, OUT → GPIO34 (J10 pin 3), active HIGH, 30 ms debounce; the default touch input since FW 3.7.39. A capacitive pad on GPIO15 is the alternative (admin setting) | `firmware/include/digital_input.h`, `firebase/functions/touch_input.js` |

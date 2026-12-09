@@ -65,7 +65,7 @@ The build fails on purpose if `user_config.h` is missing or still has the placeh
   default `up to v4.3`): the one hardware setting. `v4.4` compensates the board's lower amp gain; `v4.5` ("AudioApp 4.5")
   adds the same 13 dB amp compensation, turns on charge sense (USB on GPIO15: charging light, awake on USB) and forces
   the digital touch input. **Set it to v4.5 on every light built on an AudioApp 4.5 board.** Board-level details:
-  [docs/hardware-migration-4.2-to-4.5.md](../docs/hardware-migration-4.2-to-4.5.md).
+  [pcb/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md](../pcb/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md).
 - **Touch input:** the TTP223 module on GPIO34 (active HIGH) is the default. A capacitive pad on GPIO15 is supported too
   on boards up to v4.4 (admin console → the light → touch input).
 - **Diagnostic builds:** `TOUCH_COLLECT_MODE=1 pio run ...` / `TOUCH_LIVE_MODE=1` (see `select_touch_collect_mode.py`)

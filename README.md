@@ -57,33 +57,32 @@ cd firmware && pio run -e esp32dev -t upload
 
 | Path | What |
 |---|---|
-| [`3d/`](3d/README.md) | enclosure 0.12.0 (TTP223 touch build): STL + STEP of every printed part, the assembly STEP, LED band template, print settings |
-| [`pcb/`](pcb/README.md) | soundapp v4.2 ("AudioApp 4.2", the built and tested board) KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering and solder-jumper notes |
-| [`firmware/`](firmware/README.md) | the light's firmware 3.7.58 (PlatformIO, Arduino core 3.3): your backend in `include/user_config.h`, no publish hook, no remote log |
+| [`3d/`](3d/README.md) | enclosure release 1.0.0 (TTP223 touch build, battery holder for 6.5 mm leaf clips): STL + STEP of every printed part, the assembly STEP, LED band template, print settings |
+| [`pcb/`](pcb/README.md) | soundapp v4.5 ("AudioApp 4.5": amplifier and cell protection on the board, jumpers set at the factory) KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering notes, the v4.2 → v4.5 migration guide; v4.2 in `pcb/archive/` |
+| [`firmware/`](firmware/README.md) | the light's firmware 3.7.63 (PlatformIO, Arduino core 3.3): your backend in `include/user_config.h`, opt-in publishing (`TL_PUBLISH=1` / `TL_ACTIVATE=1`), no remote log |
 | [`test-firmware/`](test-firmware/README.md) | serial-console hardware test firmware for the board (prebuilt image in the release) |
 | [`firebase/`](firebase/README.md) | Cloud Functions, web app, admin console, deny-all database rules; every project name from config |
 | [`tools/`](tools/) | `setup_firebase.sh` (creates and deploys your backend), `publish_firmware.js` (opt-in OTA to your lights) |
 | [`docs/`](docs/) | [firebase-setup.md](docs/firebase-setup.md), [user-guide.md](docs/user-guide.md), [architecture.md](docs/architecture.md), [security.md](docs/security.md) |
 
-Releases: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has the print bundle, the AudioApp 4.2
-PCB order files and the prebuilt test firmware 1.1.0 (v1.1 had test firmware 1.0.2).
-[v1.3](https://github.com/zvikapika/talelight/releases/tag/v1.3) added only the test firmware 1.2.1,
-[v1.4](https://github.com/zvikapika/talelight/releases/tag/v1.4) only the test firmware 1.2.2,
-[v1.5](https://github.com/zvikapika/talelight/releases/tag/v1.5) only the test firmware 1.2.3,
-[v1.6](https://github.com/zvikapika/talelight/releases/tag/v1.6) only the test firmware 1.3.0, and
-[v1.7](https://github.com/zvikapika/talelight/releases/tag/v1.7) (current) only the test firmware 1.4.0 (board v4.5
-final profile: sleep-level, sleep-wake, mute and battery-protection checks); take the
-print bundle and PCB files from v1.2. v1.0 had a later board revision (v4.4) that has not been built yet; use v1.2-v1.7.
+Releases: [v2.0](https://github.com/zvikapika/talelight/releases/tag/v2.0) (current) has everything for the AudioApp 4.5
+build: the print bundle (release 1.0.0), the AudioApp 4.5 PCB order files, firmware 3.7.63 (source) and the prebuilt
+test firmware 1.4.0. Older: [v1.2](https://github.com/zvikapika/talelight/releases/tag/v1.2) has the print bundle
+0.12.0 and the AudioApp 4.2 PCB order files; v1.3-v1.7 added only test firmware builds (1.2.1 → 1.4.0). v1.0 had a
+board revision (v4.4) that was never built.
 
 ## Status, at the time of writing (December 2026)
 
-- Firmware 3.7.58 is the version active on the original product's lights. The public build differs only in the backend
-  address, the time zone setting, and the removed remote debug log.
+- Firmware 3.7.63 is the version active on the original product's lights. The public build differs only in the backend
+  address, the time zone setting, the removed remote debug log and the opt-in publish hook.
 - The backend setup was tested by deploying this repo into a new, empty Firebase project and running an end-to-end
   check (light activation, tale upload, signed download, OTA): see
   [firebase-setup.md, What was tested](docs/firebase-setup.md#what-was-tested).
-- The PCB is AudioApp 4.2, the board revision the author has built and tested. The amplifier is a plug-in PAM8403
-  module; two solder jumpers on the bottom set the input pull-ups ([pcb/README.md](pcb/README.md#solder-jumpers-bottom-side)).
+- The PCB is AudioApp 4.5: the amplifier and the cell protection are on the board, and the three solder jumpers come
+  set from the factory ([pcb/README.md](pcb/README.md#solder-jumpers-set-at-the-factory-nothing-to-solder)). It has
+  been reviewed and is being ordered; **no v4.5 board has been built yet**. The author's lights were built and tested
+  on AudioApp 4.2 ([pcb/archive/](pcb/archive/README.md)). On a v4.5 light, set **Board revision = v4.5** in the admin
+  console (amp gain, charging light, touch input).
 - The LED band carries 13 WS2812B LEDs (60 per metre), and the firmware's `LED_COUNT` is 13; the centre pixel (index 6),
   the download scans and the rainbow all derive from it (`firmware/include/led_layout.h`).
 

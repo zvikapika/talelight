@@ -276,7 +276,7 @@ revision**, pick the board it is built on and **Save**:
 - **up to v4.3** (the default) for older boards; **v4.4** for AudioApp 4.4.
 
 The board's silk says `AudioApp 4.x`. The light picks the setting up at its next sync (hold the top for 5 s); charge
-sense starts from the light's next wake. Board details: [hardware-migration-4.2-to-4.5.md](hardware-migration-4.2-to-4.5.md).
+sense starts from the light's next wake. Board details: [FIRMWARE_MIGRATION_4.2_to_4.5.md](../pcb/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md).
 
 ## 12. Publish firmware updates to your lights (OTA)
 

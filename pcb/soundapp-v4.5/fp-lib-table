@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "soundapp")(type "KiCad")(uri "${KIPRJMOD}/soundapp.pretty")(options "")(descr "soundapp project footprints (v4.5: factory-bridged 3-pad jumpers with a 0.25 mm cuttable neck)"))
+)
