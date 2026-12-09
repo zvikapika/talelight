@@ -270,7 +270,7 @@ The back-powering is a design property, not a bench fault: the bus pull-ups on 3
 
 ### Board v4.5 (1.3.0, 1.4.0)
 
-`board v4.5` (AudioApp 4.5; its PCB change log is in the private exmachina-pcb repo; the final board as ordered: 3-pad jumpers + amendment 2) keeps every pin. Since 1.4.0 it is the default on a board that never stored a revision. What changed on the board, and with it what the tests expect:
+`board v4.5` (AudioApp 4.5; its PCB change log is [`pcb/soundapp-v4.5/CHANGES.md`](../pcb/soundapp-v4.5/CHANGES.md); the final board as ordered: 3-pad jumpers + amendment 2) keeps every pin. Since 1.4.0 it is the default on a board that never stored a revision. What changed on the board, and with it what the tests expect:
 
 | v4.5 change | What the firmware does on `board v4.5` |
 |---|---|
@@ -404,4 +404,4 @@ Rail OFF. Type `help` for commands.
 
 - Pin map and drivers: TaleLight-nextgen `firmware/include/constants.h` (FW 3.7.54): `rail_power.cpp` / `rail_seq.cpp` / `brownout_guard.cpp` (rail), `rtc_clock.cpp` (crystal) and `encoder_util.cpp`.
 - TalkieClockie `firmware/src/constants.h` (FW 1.9.85): battery calibration, LED count, SPIFFS layout.
-- The soundapp PCB change logs (private exmachina-pcb repo).
+- The soundapp PCB change logs ([`pcb/soundapp-v4.5/CHANGES.md`](../pcb/soundapp-v4.5/CHANGES.md) and the [v4.2 → v4.5 migration guide](../pcb/soundapp-v4.5/FIRMWARE_MIGRATION_4.2_to_4.5.md); the earlier revisions are in the design repo).
