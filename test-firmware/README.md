@@ -320,7 +320,7 @@ The DW01A U5 + FS8205A Q5 (v4.4+) protect the cell in its negative lead. When th
 
 #### Bench runs
 
-**1.4.0: not run on any board yet.** No v4.5 board exists, and the v4.2 regression (`board v4.2`: `all auto`, `levels`, `mute`, `sleep`, `din`; and `board v4.5` set on the v4.2 board as a negative test) is still to do. Expected on the v4.2 bench board: `mute` INFO (no mute RC), `levels` WARN if JP3 is open or the screen module's own push-button pull-up is still fitted (GPIO39 at about 2.2 V against the back-fed VCC_SW: remove that resistor, see [pcb/README.md](../pcb/README.md#knob-wake-on-v42-btn39-up--remove-the-screen-modules-push-button-pull-up)), `prot` SKIP.
+**1.4.0: not run on any board yet.** No v4.5 board exists, and the v4.2 regression (`board v4.2`: `all auto`, `levels`, `mute`, `sleep`, `din`; and `board v4.5` set on the v4.2 board as a negative test) is still to do. Expected on the v4.2 bench board: `mute` INFO (no mute RC), `levels` WARN if JP3 is open, or if the screen module has a pull-up of its own on PSH (GPIO39 at about 2.2 V against the back-fed VCC_SW; the author's modules have none, see [pcb/README.md](../pcb/README.md#knob-wake-on-v42-bridge-btn39-up)), `prot` SKIP.
 
 1.3.0 on the AudioApp 4.2 board (2026-12-08, release build, cell in):
 

@@ -58,7 +58,7 @@ cd firmware && pio run -e esp32dev -t upload
 | Path | What |
 |---|---|
 | [`3d/`](3d/README.md) | enclosure release 1.0.0 (TTP223 touch build, battery holder for 6.5 mm leaf clips): STL + STEP of every printed part, the assembly STEP, LED band template, print settings |
-| [`pcb/`](pcb/README.md) | soundapp v4.2 ("AudioApp 4.2", the board of this build: D32, DAC and PAM8403 amp modules on sockets): KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering notes, the solder jumpers and the knob-wake fix. `pcb/next/` holds a later revision (v4.5) that is **not used in this build** |
+| [`pcb/`](pcb/README.md) | soundapp v4.2 ("AudioApp 4.2", the board of this build: D32, DAC and PAM8403 amp modules on sockets): KiCad 10 project, gerbers, JLC BOM + CPL, schematic PDF, renders, ordering notes, the solder jumpers (knob wake). `pcb/next/` holds a later revision (v4.5) that is **not used in this build** |
 | [`firmware/`](firmware/README.md) | the light's firmware 3.7.63 (PlatformIO, Arduino core 3.3): your backend in `include/user_config.h`, opt-in publishing (`TL_PUBLISH=1` / `TL_ACTIVATE=1`), no remote log |
 | [`test-firmware/`](test-firmware/README.md) | serial-console hardware test firmware for the board (prebuilt image in the release) |
 | [`firebase/`](firebase/README.md) | Cloud Functions, web app, admin console, deny-all database rules; every project name from config |
@@ -79,8 +79,8 @@ board revision (v4.4) that was never built.
   check (light activation, tale upload, signed download, OTA): see
   [firebase-setup.md, What was tested](docs/firebase-setup.md#what-was-tested).
 - The PCB is AudioApp 4.2 (soundapp v4.2), the board the author's lights were built and tested on. It needs two solder
-  jumpers and one small change to the screen module for knob wake (the module's push-button pull-up comes off):
-  [pcb/README.md](pcb/README.md#knob-wake-on-v42-btn39-up--remove-the-screen-modules-push-button-pull-up). Leave the
+  jumpers; `BTN39 UP` is what lets the knob wake the light:
+  [pcb/README.md](pcb/README.md#knob-wake-on-v42-bridge-btn39-up). Leave the
   light's **Board revision** at `up to v4.3` (the default). A newer board revision exists in `pcb/next/`; it is not
   used in this build.
 - The LED band carries 13 WS2812B LEDs (60 per metre), and the firmware's `LED_COUNT` is 13; the centre pixel (index 6),

@@ -68,43 +68,32 @@ are open as delivered.
 
 | Jumper | Silkscreen | TaleLight build |
 |---|---|---|
-| JP3 | `BTN39 UP` | **bridge it**: connects R10 (10 K) to the always-on 3.3 V. The knob's push button switches GPIO39 to GND and needs this pull-up, and it is what lets the knob wake the light (see the knob-wake fix below). |
+| JP3 | `BTN39 UP` | **bridge it**: connects R10 (10 K) to the always-on 3.3 V. The knob's push button switches GPIO39 to GND and needs this pull-up, and it is what lets the knob wake the light (see knob wake below). |
 | JP4 | `BTN39 DN` | open |
 | JP2 | `SW34 DN` | bridge it **or leave it open**: the TTP223 drives GPIO34 both ways. DN only keeps the pin defined when the module is unplugged. |
 | JP1 | `SW34 UP` | open. Don't bridge it with a TTP223: it would fight the module's output. |
 
-## Knob wake on v4.2: BTN39 UP + remove the screen module's push-button pull-up
+## Knob wake on v4.2: bridge BTN39 UP
 
-The knob can wake the light from deep sleep only if GPIO39 reads a clean HIGH while the light sleeps. Two things are
-needed:
+The knob can wake the light from deep sleep only if GPIO39 reads a clean HIGH while the light sleeps, so that a press
+(the module's `PSH` switch to GND) pulls it LOW. GPIO39 has no internal pull-up, and the screen module's `VCC` (J11, the
+switched rail) is off in sleep, so the pull-up has to come from the board: **bridge `BTN39 UP` (JP3)**. It connects
+R10 (10 K) to the always-on 3.3 V. That is all knob wake needs; the screen module is used as it comes. Measured on the
+author's bench (FW 3.7.66): the knob wakes the board with only JP3 bridged; GPIO39 to 3.3 V reads 17 K before and 6.3 K
+after the bridge (in circuit, everything plugged in).
 
-1. **Bridge `BTN39 UP`** (JP3, above).
-2. **Remove the push-button pull-up resistor on the screen module.** The module has its own pull-up (about 10 K) from
-   its `PSH` pin to its `VCC` pin: one of the tiny SMD parts in the vertical column on the **front** of the module,
-   between the right edge of the screen and the encoder. Its `VCC` comes from
-   J11, which is on the switched rail. In sleep that rail is off but sits at about 1.1 V (the I2C pull-ups on the
-   always-on 3.3 V feed it through the OLED). With both resistors in place, GPIO39 sits about halfway between 3.3 V and
-   1.1 V, at about **2.2 V**: below the ESP32's 2.475 V HIGH threshold, so knob wake is unreliable. With the module's
-   resistor removed only R10 is left, and GPIO39 sits at **3.3 V**. While the light is awake R10 alone is the pull-up,
-   so the button works as before.
+**Where:** bottom side, the 2 x 2 group under the D32 socket J14 (x 164 / 170, y 64.7 / 68.7). Seen from the bottom,
+`BTN39` is the upper row and `UP` the left pair, right under J14's square pin 1.
 
-**How** (the parts are tiny and close together: find the right one with the multimeter, not by position or marking):
+**Check:** with the light asleep, J9 pin 3 (`/BTN`) reads about 3.3 V to GND (J9 pin 1). The test firmware's `levels`
+test (with `board v4.2` set) reads GPIO39 with the rail off: above 2.475 V (about 3.3 V) is a PASS. Then `sleep` checks
+that the knob and the TTP223 both wake the board.
 
-1. **Measure.** Module unplugged, multimeter on ohms: `PSH` to `VCC` (the header's solder joints on the front, next to
-   the labels). About 10 K means the pull-up is there; open means your module has none (skip this).
-2. **Find it.** Pull the knob off. Keep one probe on `PSH` and touch the pads of the parts in the column between the
-   screen and the encoder: one part has a pad at 0 Ω to `PSH`. Its **other** pad must read 0 Ω to `VCC`: that part is
-   the pull-up. (The `TRA` / `TRB` pull-ups also have a pad on `VCC`, but their other pad goes to `TRA` / `TRB`.) If no
-   single part bridges `PSH` and `VCC`, the line has a series resistor: the pull-up is the part from the far end of it
-   to `VCC`; leave the series part on.
-3. **Remove it** with the iron (tape over the screen edge; a blob of solder across both ends and wipe it off, or one
-   end at a time with tweezers). No hot air: the OLED glass, its flex and the encoder's plastic are millimetres away.
-4. **Check.** `PSH` to `VCC`: open (OL, > 1 MΩ). `TRA` / `TRB` to `VCC`: unchanged (about 10 K; those pull-ups stay).
-   `PSH` to `GND` with the knob pressed: about 0 Ω (the switch still reaches the pin).
-
-**Check:** the test firmware's `levels` test (with `board v4.2` set) reads GPIO39 with the rail off: above 2.475 V
-(about 3.3 V) is a PASS; between 0.825 and 2.475 V is a WARN (the module's pull-up is probably still there). Then
-`sleep` checks that the knob and the TTP223 both wake the board.
+**If the knob still doesn't wake the light** and GPIO39 sits at about 2.2 V in sleep, your screen module has a pull-up
+of its own on `PSH` (the author's modules have none). Unplug the module and measure `PSH` to `VCC` on it: about 10 K
+means it does. That resistor goes to the module's `VCC`, which sits at about 1.1 V in sleep (the I2C pull-ups on the
+always-on 3.3 V feed the OLED), so with R10 GPIO39 ends up at about 2.2 V, below the ESP32's 2.475 V HIGH threshold.
+Remove that one resistor from the module.
 
 ## Connections that matter for TaleLight
 
@@ -113,7 +102,7 @@ needed:
   always-on 3V3, the same net as the D32 socket's J14 pin 1), not from J10 pin 2 (switched), so it can wake the light
   from deep sleep.
 - **Knob** (rotary encoder with push button) on **J7 / J8 / J9**: encoder A, encoder B, push button (GPIO39: `BTN39 UP`
-  bridged, the module's push-button pull-up removed).
+  bridged).
 - **OLED** on the I2C header **J11** (SDA 21, SCL 14).
 - **Speaker** on **J3** (J4 also works; the audio is mono), JST XH. Mind the polarity: **J3 has + on pin 1, J4 has + on
   pin 2**. The outputs are bridged: never connect a speaker lead to GND.
