@@ -79,20 +79,28 @@ The knob can wake the light from deep sleep only if GPIO39 reads a clean HIGH wh
 needed:
 
 1. **Bridge `BTN39 UP`** (JP3, above).
-2. **Remove the push-button pull-up resistor on the OLED + encoder module.** The module has its own pull-up (about
-   10 K) from its `PSH` pin to its `VCC` pin, like the SW pull-up on a KY-040-style encoder board. Its `VCC` comes from
+2. **Remove the push-button pull-up resistor on the screen module.** The module has its own pull-up (about 10 K) from
+   its `PSH` pin to its `VCC` pin: one of the tiny SMD parts in the vertical column on the **front** of the module,
+   between the right edge of the screen and the encoder. Its `VCC` comes from
    J11, which is on the switched rail. In sleep that rail is off but sits at about 1.1 V (the I2C pull-ups on the
    always-on 3.3 V feed it through the OLED). With both resistors in place, GPIO39 sits about halfway between 3.3 V and
    1.1 V, at about **2.2 V**: below the ESP32's 2.475 V HIGH threshold, so knob wake is unreliable. With the module's
    resistor removed only R10 is left, and GPIO39 sits at **3.3 V**. While the light is awake R10 alone is the pull-up,
    so the button works as before.
 
-**How:** with the module unplugged, set a multimeter to ohms and measure between the module's `PSH` and `VCC` header
-pins. About 10 K means the pull-up is there (open means your module has none: skip this). To find it, keep one probe
-on the `PSH` pin and touch the pads of the small SMD resistors: the pull-up is the one with one pad at 0 Ω to `PSH` and
-the other pad at 0 Ω to `VCC` (a 10 K part is usually marked `103` or `01C`). Remove it with the iron (a blob of solder
-across both ends, then lift it off; or hot air), or cut it in the middle with a flush cutter. Measure `PSH` to `VCC`
-again: it must now read **open**. Leave every other resistor on the module alone.
+**How** (the parts are tiny and close together: find the right one with the multimeter, not by position or marking):
+
+1. **Measure.** Module unplugged, multimeter on ohms: `PSH` to `VCC` (the header's solder joints on the front, next to
+   the labels). About 10 K means the pull-up is there; open means your module has none (skip this).
+2. **Find it.** Pull the knob off. Keep one probe on `PSH` and touch the pads of the parts in the column between the
+   screen and the encoder: one part has a pad at 0 Ω to `PSH`. Its **other** pad must read 0 Ω to `VCC`: that part is
+   the pull-up. (The `TRA` / `TRB` pull-ups also have a pad on `VCC`, but their other pad goes to `TRA` / `TRB`.) If no
+   single part bridges `PSH` and `VCC`, the line has a series resistor: the pull-up is the part from the far end of it
+   to `VCC`; leave the series part on.
+3. **Remove it** with the iron (tape over the screen edge; a blob of solder across both ends and wipe it off, or one
+   end at a time with tweezers). No hot air: the OLED glass, its flex and the encoder's plastic are millimetres away.
+4. **Check.** `PSH` to `VCC`: open (OL, > 1 MΩ). `TRA` / `TRB` to `VCC`: unchanged (about 10 K; those pull-ups stay).
+   `PSH` to `GND` with the knob pressed: about 0 Ω (the switch still reaches the pin).
 
 **Check:** the test firmware's `levels` test (with `board v4.2` set) reads GPIO39 with the rail off: above 2.475 V
 (about 3.3 V) is a PASS; between 0.825 and 2.475 V is a WARN (the module's pull-up is probably still there). Then
@@ -112,6 +120,25 @@ again: it must now read **open**. Leave every other resistor on the module alone
 - **LED strip** on **J5** (data on GPIO13 through R11).
 - **Battery** on **J2** (+ on pin 2), USB-C 5 V in on **J1** (JST XH). The board has a reverse-polarity FET (Q4) but no
   cell-protection IC: use a good flat-top cell and recharge it when the light shows its low-battery red flash.
+
+### The screen module
+
+A SAMIROB "0.96/1.3 inch white OLED + EC11 rotary encoder module, IIC" (AliExpress item 1005008817896911, option
+**1.3 inch white**): blue PCB 64.9 × 35.0 mm, 1.3 in white 128 × 64 OLED (SH1106, I2C 0x3C), EC11 encoder with push
+switch and knob, two keys **BACK** and **CONFIRM**, a loose 9-pin header. The enclosure is drawn from this module. Its
+pins, in the order printed on it:
+
+| Module pin | What it is | Board (v4.2) | GPIO |
+|---|---|---|---|
+| `CON` | CONFIRM key (to GND when pressed) | **not connected** (TaleLight doesn't use it) | (26) |
+| `SDA` | OLED I2C data | J11 pin 3 | 21 |
+| `SCL` | OLED I2C clock | J11 pin 4 | 14 |
+| `PSH` | knob push switch (to GND when pressed) | J9 pin 3 (`IO_D 39`) | 39 |
+| `TRA` | encoder A | J7 pin 3 (`IO_A 18`) | 18 |
+| `TRB` | encoder B | J8 pin 3 (`IO_B 19`) | 19 |
+| `BAK` | BACK key (to GND when pressed): closes a menu, hold 5 s = forget Wi-Fi; optional | no header: D32 pin 5 (socket J15 pin 9) | 5 |
+| `GND` | ground | J11 pin 1 | - |
+| `VCC` | 3.3 V (switched rail VCC_SW) | J11 pin 2 | - |
 
 Bring-up is easiest with the serial test firmware: [`../test-firmware/`](../test-firmware/README.md). With 1.4.0, type
 `board v4.2` once (1.4.0's default is v4.5; the setting is remembered).
